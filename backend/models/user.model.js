@@ -17,7 +17,6 @@ const userSchema = new Schema({
     },
     password: {
         type: String,
-        // required: [true, "enter password"],
     },
     name: {
         type: String,
@@ -48,7 +47,7 @@ const userSchema = new Schema({
     maxStorageInBytes: {
         type:Number,
         default : FREE_STORAGE_BYTES
-    }
+    },
 },{
     timestamps:true,
 })

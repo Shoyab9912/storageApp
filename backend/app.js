@@ -12,7 +12,7 @@ import webhookRoutes from "./routes/webhook.route.js";
 import healthRoutes from "./routes/health.route.js";
 import adminRoutes from "./routes/admin.route.js";
 import { errorHandler } from "./middlewares/errorHandler.middleware.js";
-import { generalRateLimiter,authRateLimiter } from "./middlewares/ratelimit.middleware.js";
+import { generalRateLimiter} from "./middlewares/ratelimit.middleware.js";
 
 const app = express();
 
@@ -28,8 +28,12 @@ app.use(cookieParser(process.env.COOKIE_SECRET));
 app.use(express.json());
 
 
+
+
+app.use("/api/v1/webhooks", webhookRoutes);
+
+
 app.use("/api/v1",generalRateLimiter)
-app.use("/api/v1/auth", authRateLimiter,authRoutes);
 
 app.use("/api/v1/users", userRoutes);
 
@@ -39,8 +43,6 @@ app.use("/api/v1/files", fileRoutes);
 app.use("/api/v1/shares", shareRoutes);
 
 app.use("/api/v1/subscriptions", subscriptionRoutes);
-
-app.use("/api/v1/webhooks", webhookRoutes);
 
 // Health check route
 

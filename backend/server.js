@@ -21,7 +21,9 @@ connectDb()
     process.exit(1);
   });
 
-async function shutdown(signal, exitCode = 0) {
+
+
+  async function shutdown(signal, exitCode = 0) {
   if (isShuttingDown) return;
   isShuttingDown = true;
 
@@ -31,30 +33,25 @@ async function shutdown(signal, exitCode = 0) {
     console.error("Forced shutdown after timeout.");
     process.exit(1);
   }, SHUTDOWN_TIMEOUT_MS);
+  forceExit.unref(); 
+ 
+  
+  const results = await Promise.allSettled([
+    server
+      ? new Promise((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())))
+      : Promise.resolve(),
+    mongoose.connection.close(),
+    redis.quit(),
+  ]);
 
-  try {
-    if (server) {
-      await new Promise((resolve, reject) => {
-        server.close((err) => {
-          if (err) return reject(err);
-          console.log("HTTP server closed.");
-          resolve();
-        });
-      });
-    }
+  results.forEach((r, i) => {
+    const label = ["HTTP server", "MongoDB", "Redis"][i];
+    if (r.status === "fulfilled") console.log(`${label} closed.`);
+    else console.error(`${label} close failed:`, r.reason);
+  });
 
-    await Promise.all([mongoose.connection.close(), redis.quit()]);
-    console.log("MongoDB connection closed.");
-    console.log("Redis connection closed.");
-    console.log("Server shut down successfully.");
-
-    clearTimeout(forceExit);
-    process.exit(exitCode);
-  } catch (err) {
-    console.error("Error during shutdown:", err);
-    clearTimeout(forceExit);
-    process.exit(1);
-  }
+  clearTimeout(forceExit);
+  process.exit(exitCode);
 }
 
 process.on("SIGINT", () => shutdown("SIGINT"));
@@ -62,10 +59,10 @@ process.on("SIGTERM", () => shutdown("SIGTERM"));
 
 process.on("uncaughtException", (err) => {
   console.error("Uncaught Exception:", err);
-  process.exit(1);
+  shutdown("uncaughtException", 1);
 });
 
 process.on("unhandledRejection", (reason) => {
   console.error("Unhandled Rejection:", reason);
-  process.exit(1);
+  shutdown("unhandledRejection", 1);
 });

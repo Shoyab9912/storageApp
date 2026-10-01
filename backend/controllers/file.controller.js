@@ -101,7 +101,6 @@ const renameFile = asyncHandler(async (req, res) => {
 });
 
 const deleteFile = asyncHandler(async (req, res) => {
-  const user = req.user;
   const { id } = req.params;
 
   const file = await File.findById(id);
@@ -223,6 +222,7 @@ const cancelUpload = asyncHandler(async (req, res) => {
 
   if (!file) throw new NotFoundError("File doesn't exist");
 
+  await deleteResource(`${file._id.toString()}${file.extension}`)
   await File.findByIdAndDelete(fileId);
 
    return res.status(200).json(new ApiResponse(200,"upload cancelled"))

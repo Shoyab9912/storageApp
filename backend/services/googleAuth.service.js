@@ -1,15 +1,16 @@
+import { env } from "../config/env.js";
 import { OAuth2Client } from "google-auth-library";
 import { UnauthorizedError } from "../utils/errors.js";
 
 const client = new OAuth2Client({
-  clientId: process.env.CLIENT_ID,
+  clientId: env.CLIENT_ID,
 });
 
 async function verifyToken(token) {
   try {
     const ticket = await client.verifyIdToken({
       idToken: token,
-      audience: process.env.CLIENT_ID,
+      audience: env.CLIENT_ID,
     });
 
     return ticket.getPayload();

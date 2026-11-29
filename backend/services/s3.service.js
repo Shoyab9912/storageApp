@@ -1,3 +1,4 @@
+import { env } from "../config/env.js";
 import {
   PutObjectCommand,
   GetObjectCommand,
@@ -9,11 +10,12 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 import client from "../config/s3.js";
 
-export const createSignedUrl = async ({ key, contentType }) => {
+export const createSignedUrl = async ({ key, contentType,size }) => {
   const command = new PutObjectCommand({
-    Bucket: process.env.AWS_BUCKET_NAME,
+    Bucket: env.AWS_BUCKET_NAME,
     Key: key,
     ContentType: contentType,
+    ContentLength: size,
   });
 
   const url = await getSignedUrl(client, command, {
@@ -30,7 +32,7 @@ export const createGetSignedUrl = async ({
   fileName,
 }) => {
   const command = new GetObjectCommand({
-    Bucket: process.env.AWS_BUCKET_NAME,
+    Bucket: env.AWS_BUCKET_NAME,
     Key: key,
     ResponseContentDisposition: `${download ? "attachment" : "inline"}; filename="${encodeURIComponent(fileName)}"`,
   });
@@ -43,7 +45,7 @@ export const createGetSignedUrl = async ({
 
 export const getFileMetaData = async (key) => {
   const command = new HeadObjectCommand({
-    Bucket: process.env.AWS_BUCKET_NAME,
+    Bucket: env.AWS_BUCKET_NAME,
     Key: key,
   });
 
@@ -54,7 +56,7 @@ export const getFileMetaData = async (key) => {
 
 export const deleteResource = async (key) => {
   const command = new DeleteObjectCommand({
-    Bucket: process.env.AWS_BUCKET_NAME,
+    Bucket: env.AWS_BUCKET_NAME,
     Key: key,
   });
 
@@ -63,11 +65,12 @@ export const deleteResource = async (key) => {
 
 export const deleteResources = async (keys) => {
   const command = new DeleteObjectsCommand({
-    Bucket: process.env.AWS_BUCKET_NAME,
+    Bucket: env.AWS_BUCKET_NAME,
     Delete: {
       Objects: keys,
+      Quiet: true,
     },
   });
 
-  await client.send(command);
+  return client.send(command);
 };

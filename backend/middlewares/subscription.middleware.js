@@ -1,6 +1,10 @@
 import Subscription from "../models/subscription.model.js";
 import asyncHandler from "../utils/asyncHandler.js";
-import { NotFoundError,ForbiddenError,BadRequestError } from "../utils/errors.js";
+import {
+  NotFoundError,
+  ForbiddenError,
+  BadRequestError,
+} from "../utils/errors.js";
 
 const loadSubscription = asyncHandler(async (req, res, next) => {
   req.subscription = await Subscription.findOne({
@@ -10,54 +14,71 @@ const loadSubscription = asyncHandler(async (req, res, next) => {
   next();
 });
 
-const writeAccess = asyncHandler(async (req, res, next) => {
-  const subscription = req.subscription;
-
-  if (!subscription) {
-    return next();
-  }
+const checkWriteAccess = (subscription, now = new Date()) => {
+  if (!subscription) return { allowed: true };
 
   switch (subscription.status) {
+    case "creating":
     case "created":
+    case "failed":
     case "authenticated":
-    case "pending":
     case "active":
-      return next();
+      return { allowed: true };
 
-    case "paused":
-      throw new ForbiddenError(
-        "Subscription is paused. Write operations are disabled.",
-      );
-
+    case "pending":
     case "halted":
-      throw new ForbiddenError(
-        "Subscription is halted due to payment failure.",
-      );
-
-    case "cancelled":
       if (
         subscription.gracePeriodEndsAt &&
-        subscription.gracePeriodEndsAt > new Date()
+        subscription.gracePeriodEndsAt > now
       ) {
-        return next();
+        return { allowed: true };
       }
+      return {
+        allowed: false,
+        reason:
+          "Subscription payment failed and is halted. Write operations are disabled.",
+      };
 
-      throw new ForbiddenError(
-        "Subscription grace period has expired.",
-      );
+    case "paused":
+      return {
+        allowed: false,
+        reason: "Subscription is paused. Write operations are disabled.",
+      };
 
+    case "cancelled":
+    case "completed":
+      if (
+        subscription.gracePeriodEndsAt &&
+        subscription.gracePeriodEndsAt > now
+      ) {
+        return { allowed: true };
+      }
+      return {
+        allowed: false,
+        reason:
+          subscription.status === "completed"
+            ? "Subscription has completed. Please renew your plan."
+            : "Subscription grace period has expired.",
+      };
     case "expired":
-      throw new ForbiddenError(
-        "Subscription has expired. Please renew your plan.",
-      );
+      return {
+        allowed: false,
+        reason: "Subscription has expired. Please renew your plan.",
+      };
 
     default:
-      throw new ForbiddenError(
-        "Write operations are not allowed for this subscription.",
-      );
+      return {
+        allowed: false,
+        reason: "Write operations are not allowed for this subscription.",
+      };
   }
-});
+};
 
+const writeAccess = asyncHandler(async (req, res, next) => {
+  const result = checkWriteAccess(req.subscription);
+  if (!result.allowed) throw new ForbiddenError(result.reason);
+  next();
+});
 
 const checkSubscriptionStatus = (...allowedStatuses) =>
   asyncHandler(async (req, res, next) => {
@@ -67,6 +88,12 @@ const checkSubscriptionStatus = (...allowedStatuses) =>
       throw new NotFoundError("No active subscription found.");
     }
 
+    if (!subscription.subscriptionId) {
+      throw new BadRequestError(
+        "Subscription has not been initialized with Razorpay yet.",
+      );
+    }
+
     if (!allowedStatuses.includes(subscription.status)) {
       throw new BadRequestError(`Subscription is ${subscription.status}.`);
     }
@@ -74,4 +101,9 @@ const checkSubscriptionStatus = (...allowedStatuses) =>
     next();
   });
 
-export  { loadSubscription, writeAccess,checkSubscriptionStatus};
+export {
+  loadSubscription,
+  writeAccess,
+  checkSubscriptionStatus,
+  checkWriteAccess,
+};

@@ -1,38 +1,37 @@
-import  asyncHandler from "../utils/asyncHandler.js";
-import { ForbiddenError, UnauthorizedError, BadRequestError } from "../utils/errors.js";
-import User from "../models/user.model.js"
-import Session from "../models/session.model.js";
+import asyncHandler from "../utils/asyncHandler.js";
+import {
+  ForbiddenError,
+  UnauthorizedError,
+  BadRequestError,
+} from "../utils/errors.js";
+import redis from "../config/redis.js";
+import { sessKey, sha
+ } from "../utils/session.js";
 
-export default asyncHandler(async (req, res, next) => {
-    const sid = req.signedCookies.sessionId;
+export const checkAuth = asyncHandler(async (req, res, next) => {
+  const token = req.signedCookies?.sessionId;
 
-    if (!sid) {
-        throw new BadRequestError("Invalid session ID");
-    }
+  if (!token) {
+    throw new UnauthorizedError("Unauthorized access");
+  }
+  
+  
+  const raw = await redis.get(sessKey(sha(token)));
 
-    const session = await Session.findById(sid).lean();
+  if (!raw) {
+    throw new UnauthorizedError("Unauthorized access");
+  }
 
-    if (!session) {
-        throw new UnauthorizedError("Unauthorized access");
-    }
-
-    const user = await User.findById(session.userId)
-        .select("-password");
-
-    if (!user || user.isDeleted) {
-        throw new UnauthorizedError("Unauthorized access");
-    }
-
-    req.user = user;
-    next();
+  req.user = JSON.parse(raw);
+  next();
 });
 
-
-
 export function checkRole(...allowedRoles) {
-  return async function (req, res, next) {
+  return async function (req,_,next) {
     if (!allowedRoles.includes(req.user.role)) {
-       throw new ForbiddenError("You don't have permission to access this resource");
+      throw new ForbiddenError(
+        "You don't have permission to access this resource",
+      );
     }
     next();
   };

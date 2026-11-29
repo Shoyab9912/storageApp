@@ -1,26 +1,57 @@
 import * as z from "zod";
 
+const emailField = z.email("Invalid email address").trim().toLowerCase();
+
 export const loginSchema = z.object({
-  email: z.email({ message: "Invalid email address" }),
+  email: emailField,
   password: z
-    .string("Password is required")
-    .min(3, "Password must be at least 3 characters long")
-    .max(8, "Password must be at most 8 characters long"),
+    .string()
+    .min(8, "Password must be at least 8 characters long")
+    .max(128, "Password must not exceed 128 characters")
+    .regex(/[A-Z]/, "Password must contain at least one uppercase letter")
+    .regex(/[a-z]/, "Password must contain at least one lowercase letter")
+    .regex(/[0-9]/, "Password must contain at least one number")
+    .regex(/[^A-Za-z0-9]/, "Password must contain at least one special character"),
 });
 
 export const registerSchema = loginSchema.extend({
   name: z
     .string("Name is required")
-    .min(4, "Name cannot be empty")
-    .max(20, "Name must be less than 50 characters long"),
-  otp: z.string("OTP is required").regex(/^\d{4}$/),
-});
-
-export const sendOTPSchema = z.object({
-  email: z.email({ message: "Invalid email address" }),
+    .trim()
+    .min(2, "Name must be at least 2 characters long")
+    .max(50, "Name must be at most 50 characters long"),
 });
 
 export const verifyOTPSchema = z.object({
-  email: z.email({ message: "Invalid email address" }),
-  otp: z.string("OTP is required").regex(/^\d{4}$/),
+  email: emailField,
+  otp: z
+    .string("OTP is required")
+    .trim()
+    .regex(/^\d{6}$/, "OTP must be a 6-digit number"),
+});
+
+export const resendOTPSchema = z.object({
+  email: emailField,
+});
+
+
+
+export const forgotPasswordSchema = z.object({
+  email: emailField,
+});
+
+export const resetPasswordSchema = z.object({
+  email: emailField,
+  otp: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "Verification code must be exactly 6 digits"),
+  newPassword: z
+    .string()
+    .min(8, "Password must be at least 8 characters long")
+    .max(128, "Password must not exceed 128 characters")
+    .regex(/[A-Z]/, "Password must contain at least one uppercase letter")
+    .regex(/[a-z]/, "Password must contain at least one lowercase letter")
+    .regex(/[0-9]/, "Password must contain at least one number")
+    .regex(/[^A-Za-z0-9]/, "Password must contain at least one special character"),
 });

@@ -1,92 +1,188 @@
+import { env } from "../config/env.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import Subscription from "../models/subscription.model.js";
 import razorpay from "razorpay";
-import { PLANS } from "../config/plans.js";
-import { BadRequestError, NotFoundError } from "../utils/errors.js";
+import { PLANS, PLAN_BY_RAZORPAY_ID } from "../config/plans.js";
+import {
+  BadRequestError,
+  NotFoundError,
+  ConflictError,
+} from "../utils/errors.js";
 import Directory from "../models/directory.model.js";
+import { checkWriteAccess } from "../middlewares/subscription.middleware.js";
 
-const instance = new razorpay({
-  key_id: process.env.RAZORPAY_KEY_ID,
-  key_secret: process.env.RAZORPAY_KEY_SECRET,
+export const instance = new razorpay({
+  key_id: env.RAZORPAY_KEY_ID,
+  key_secret: env.RAZORPAY_KEY_SECRET,
 });
 
-const getPlans = asyncHandler(async (req, res) => {
-  const plans = Object.entries(PLANS).map(([planId, details]) => ({
-    planId,
-    ...details,
-  }));
+const BLOCKING = ["active", "authenticated", "pending", "paused", "halted"];
+const IDEMPOTENT_SUCCESS_STATES = [
+  "created",
+  "authenticated",
+  "active",
+  "pending",
+  "paused",
+  "halted",
+];
 
-  return res
-    .status(200)
-    .json(new ApiResponse(200, "Plans fetched successfully", plans));
-});
+const RESET = {
+  pausedAt: null,
+  resumedAt: null,
+  cancelledAt: null,
+  gracePeriodEndsAt: null,
+  lastChargedAt: null,
+};
 
+const LEASE_MS = 60000;
+
+const handleIdempotentReplay = (doc, plan, now, res) => {
+  if (doc.planId !== plan.razorpayPlanId) {
+    throw new ConflictError(
+      "Idempotency-Key cannot be reused with a different plan.",
+    );
+  }
+
+  if (IDEMPOTENT_SUCCESS_STATES.includes(doc.status) && doc.subscriptionId) {
+    return res.status(200).json(
+      new ApiResponse(200, "Subscription already created.", {
+        subscriptionId: doc.subscriptionId,
+      }),
+    );
+  }
+
+  if (doc.status === "creating" && doc.lockUntil && doc.lockUntil > now) {
+    throw new ConflictError(
+      "Subscription creation with this key is already in progress.",
+    );
+  }
+
+  return null;
+};
 
 const createSubscription = asyncHandler(async (req, res) => {
-  const { planId } = req.body;
+  const { tier, interval } = req.body;
+  const idempotencyKey = req.get("Idempotency-Key")?.trim();
 
-  if (!planId || !PLANS[planId]) {
+  if (!idempotencyKey) {
+    throw new BadRequestError("Idempotency-Key is required.");
+  }
+
+  const plan = PLANS[`${tier}_${interval}`];
+
+  if (!plan) {
     throw new BadRequestError("Invalid plan selected.");
   }
 
-  const existingSubscription = await Subscription.findOne({
-    userId: req.user._id,
-  });
+  const userId = req.user._id;
+  const now = new Date();
+  const leaseUntil = new Date(now.getTime() + LEASE_MS);
 
-  if (existingSubscription) {
-    switch (existingSubscription.status) {
-      case "active":
-      case "pending":
-      case "paused":
-      case "halted":
-        throw new BadRequestError(
-          "You already have an existing subscription.",
+  const existing = await Subscription.findOne({ userId });
+
+  if (existing) {
+    if (existing.idempotencyKey === idempotencyKey) {
+      const replay = handleIdempotentReplay(existing, plan, now, res);
+      if (replay) return replay;
+    }
+
+    if (existing.status === "created" && existing.subscriptionId) {
+      if (existing.planId !== plan.razorpayPlanId) {
+        throw new ConflictError(
+          "A checkout for a different plan is already in progress.",
         );
+      }
+      return res.status(200).json(
+        new ApiResponse(200, "Resume checkout.", {
+          subscriptionId: existing.subscriptionId,
+          resumeCheckout: true,
+        }),
+      );
+    }
 
-      case "created":
-      case "cancelled":
-      case "expired":
-        // Allow creating a new subscription.
-        break;
+    if (BLOCKING.includes(existing.status)) {
+      throw new BadRequestError("You already have an existing subscription.");
+    }
 
-      default:
-        throw new BadRequestError(
-          `Cannot create a subscription while current subscription is ${existingSubscription.status}.`,
-        );
+    const claimed = await Subscription.findOneAndUpdate(
+      {
+        _id: existing._id,
+        status: { $nin: BLOCKING },
+        $or: [{ lockUntil: null }, { lockUntil: { $lte: now } }],
+      },
+      {
+        $set: {
+          lockUntil: leaseUntil,
+          status: "creating",
+          planId: plan.razorpayPlanId,
+          idempotencyKey,
+          subscriptionId: null,
+          ...RESET,
+        },
+      },
+      { returnDocument: "after", runValidators: true },
+    );
+
+    if (!claimed) {
+      throw new ConflictError(
+        "Another subscription operation is already in progress.",
+      );
+    }
+  } else {
+    try {
+      await Subscription.create({
+        userId,
+        planId: plan.razorpayPlanId,
+        status: "creating",
+        idempotencyKey,
+        subscriptionId: null,
+        lockUntil: leaseUntil,
+      });
+    } catch (err) {
+      if (err.code !== 11000) throw err;
+      throw new ConflictError("Subscription creation is already in progress.");
     }
   }
 
-  const razorpaySubscription = await instance.subscriptions.create({
-    plan_id: planId,
-    total_count: 12,
-    notes: {
-      userId: req.user._id.toString(),
-    },
-  });
+  let razorpaySubscription;
 
-  if (existingSubscription) {
-    existingSubscription.subscriptionId = razorpaySubscription.id;
-    existingSubscription.planId = planId;
-    existingSubscription.status = razorpaySubscription.status;
-
-    // Clear lifecycle data from the previous subscription.
-    existingSubscription.pausedAt = null;
-    existingSubscription.resumedAt = null;
-    existingSubscription.cancelledAt = null;
-    existingSubscription.gracePeriodEndsAt = null;
-
-    // Events belong to the old Razorpay subscription.
-    existingSubscription.processedEventIds = [];
-
-    await existingSubscription.save();
-  } else {
-    await Subscription.create({
-      userId: req.user._id,
-      subscriptionId: razorpaySubscription.id,
-      planId,
-      status: razorpaySubscription.status,
+  try {
+    razorpaySubscription = await instance.subscriptions.create({
+      plan_id: plan.razorpayPlanId,
+      total_count: plan.totalCount,
+      notes: {
+        userId: userId.toString(),
+        idempotencyKey,
+        tier,
+        interval,
+      },
     });
+  } catch (err) {
+    await Subscription.findOneAndUpdate(
+      { userId, idempotencyKey, status: "creating" },
+      { $set: { status: "failed", lockUntil: null } },
+    );
+
+    console.error("Razorpay subscription creation failed:", err);
+    throw err;
+  }
+
+  const updated = await Subscription.findOneAndUpdate(
+    { userId, idempotencyKey, status: "creating" },
+    {
+      $set: {
+        subscriptionId: razorpaySubscription.id,
+        planId: plan.razorpayPlanId,
+        status: "created",
+        lockUntil: null,
+      },
+    },
+    { returnDocument: "after", runValidators: true },
+  );
+
+  if (!updated) {
+    throw new ConflictError("Subscription creation conflicted. Please retry.");
   }
 
   return res.status(201).json(
@@ -96,71 +192,176 @@ const createSubscription = asyncHandler(async (req, res) => {
   );
 });
 
-const pauseSubscription = asyncHandler(async (req, res) => {
-  const subscription = req.subscription;
+const getSubscription = asyncHandler(async (req, res) => {
+  const sub = req.subscription;
+  const { allowed, reason } = checkWriteAccess(sub);
+  if (!sub) {
+    return res.status(200).json(
+      new ApiResponse(200, "Subscription fetched", {
+        subscription: null,
+        canWrite: allowed,
+        writeBlockedReason: reason ?? null,
+      }),
+    );
+  }
 
-  const response = await instance.subscriptions.pause(
-    subscription.subscriptionId,
+  const planKey = Object.keys(PLANS).find(
+    (key) => PLANS[key].razorpayPlanId === sub.planId,
+  );
+
+  const [tier = null, interval = null] = planKey ? planKey.split("_") : [];
+
+  return res.status(200).json(
+    new ApiResponse(200, "Subscription fetched", {
+      subscription: {
+        tier,
+        interval,
+        status: sub.status,
+        pausedAt: sub.pausedAt,
+        gracePeriodEndsAt: sub.gracePeriodEndsAt,
+        cancelledAt: sub.cancelledAt,
+        lastChargedAt: sub.lastChargedAt,
+      },
+      canWrite: allowed,
+      writeBlockedReason: reason ?? null,
+    }),
+  );
+});
+
+const acquireLease = async (subscription) => {
+  const now = new Date();
+  const leaseUntil = new Date(now.getTime() + LEASE_MS);
+
+  const locked = await Subscription.findOneAndUpdate(
     {
-      pause_at: "now",
+      _id: subscription._id,
+      status: subscription.status,
+      $or: [{ lockUntil: null }, { lockUntil: { $lte: now } }],
+    },
+    {
+      $set: {
+        lockUntil: leaseUntil,
+      },
+    },
+    {
+      returnDocument: "after",
+      runValidators: true,
     },
   );
 
-  return res
-    .status(200)
-    .json(
-      new ApiResponse(200, "Pause request submitted successfully.", response),
+  if (!locked) {
+    throw new ConflictError(
+      "Another subscription operation is already in progress.",
     );
+  }
+
+  return locked;
+};
+
+const releaseLease = async (subscriptionId, lockUntil) => {
+  await Subscription.updateOne(
+    {
+      _id: subscriptionId,
+      lockUntil,
+    },
+    {
+      $set: {
+        lockUntil: null,
+      },
+    },
+  );
+};
+
+const pauseSubscription = asyncHandler(async (req, res) => {
+  const subscription = await acquireLease(req.subscription);
+
+  try {
+    const response = await instance.subscriptions.pause(
+      subscription.subscriptionId,
+      {
+        pause_at: "now",
+      },
+    );
+
+    return res
+      .status(200)
+      .json(
+        new ApiResponse(200, "Pause request submitted successfully.", response),
+      );
+  } finally {
+    await releaseLease(subscription._id, subscription.lockUntil);
+  }
 });
 
 const resumeSubscription = asyncHandler(async (req, res) => {
-  const subscription = req.subscription;
+  const subscription = await acquireLease(req.subscription);
 
-  const response = await instance.subscriptions.resume(
-    subscription.subscriptionId,
-    {
-      resume_at: "now",
-    },
-  );
-  return res
-    .status(200)
-    .json(
-      new ApiResponse(200, " resume request submitted successfully.", response),
+  try {
+    const response = await instance.subscriptions.resume(
+      subscription.subscriptionId,
+      {
+        resume_at: "now",
+      },
     );
+
+    return res
+      .status(200)
+      .json(
+        new ApiResponse(
+          200,
+          "Resume request submitted successfully.",
+          response,
+        ),
+      );
+  } finally {
+    await releaseLease(subscription._id, subscription.lockUntil);
+  }
 });
 
 const cancelSubscription = asyncHandler(async (req, res) => {
-  const subscription = req.subscription;
+  const subscription = await acquireLease(req.subscription);
 
-  const response = await instance.subscriptions.cancel(
-    subscription.subscriptionId,
-    {
-      cancel_at_cycle_end: true,
-    },
-  );
-  return res
-    .status(200)
-    .json(
-      new ApiResponse(200, " cancel request submitted successfully.", response),
+  try {
+    const response = await instance.subscriptions.cancel(
+      subscription.subscriptionId,
+      {
+        cancel_at_cycle_end: subscription.status === "active",
+      },
     );
+
+    return res
+      .status(200)
+      .json(
+        new ApiResponse(
+          200,
+          "Cancel request submitted successfully.",
+          response,
+        ),
+      );
+  } finally {
+    await releaseLease(subscription._id, subscription.lockUntil);
+  }
 });
 
 const changePlan = asyncHandler(async (req, res) => {
-  const subscription = req.subscription;
-  const { planId } = req.body;
+  const { tier, interval } = req.body;
 
-  
+  const planKey = `${tier}_${interval}`;
+  const newPlan = PLANS[planKey];
 
-  if (!planId || !PLANS[planId]) {
-    throw new BadRequestError("Invalid plan selected");
+  if (!newPlan) {
+    throw new BadRequestError("Invalid plan selected.");
   }
 
-  if (subscription.planId === planId) {
-    throw new BadRequestError("You are already on this plan");
+  if (req.subscription.planId === newPlan.razorpayPlanId) {
+    throw new BadRequestError("You are already on this plan.");
   }
 
-  const currentPlan = PLANS[subscription.planId];
-  const newPlan = PLANS[planId];
+  const currentPlan = PLAN_BY_RAZORPAY_ID[req.subscription.planId];
+
+  if (!currentPlan) {
+    throw new BadRequestError("Current subscription plan is invalid.");
+  }
 
   if (newPlan.storageQuotaBytes < currentPlan.storageQuotaBytes) {
     const rootDirectory = await Directory.findById(req.user.rootDirId);
@@ -171,41 +372,46 @@ const changePlan = asyncHandler(async (req, res) => {
 
     if (rootDirectory.size > newPlan.storageQuotaBytes) {
       throw new BadRequestError(
-        "You cannot downgrade to this plan as your current storage usage exceeds the new plan's quota.",
+        "You cannot downgrade to this plan because your current storage usage exceeds the new plan's quota.",
       );
     }
   }
 
-  try {
-    const response = await instance.subscriptions.update(
-      subscription.subscriptionId,
-      {
-        plan_id: planId,
-        schedule_change_at: "now",
-      },
-    );
+  const subscription = await acquireLease(req.subscription);
 
-    return res
-      .status(200)
-      .json(new ApiResponse(200, "Plan change requested.", response));
-  } catch (err) {
-    if (
-      err.statusCode === 400 &&
-      err.error?.code === "BAD_REQUEST_ERROR" &&
-      err.error?.description ===
-        "subscriptions cannot be updated when payment mode is emandate"
-    ) {
-      throw new BadRequestError(
-        "This subscription cannot be changed. Please cancel your current subscription and create a new one.",
-      );
+  try {
+    if (subscription.planId === newPlan.razorpayPlanId) {
+      throw new BadRequestError("You are already on this plan.");
     }
-    throw err;
+
+    try {
+      await instance.subscriptions.update(subscription.subscriptionId, {
+        plan_id: newPlan.razorpayPlanId,
+        schedule_change_at: "now",
+      });
+    } catch (err) {
+      if (err.statusCode === 400) {
+        throw new BadRequestError(
+          "This subscription cannot be changed. Please cancel your current subscription and create a new one.",
+        );
+      }
+
+      throw err;
+    }
+
+    return res.status(200).json(
+      new ApiResponse(200, "Plan change requested.", {
+        subscriptionId: subscription.subscriptionId,
+      }),
+    );
+  } finally {
+    await releaseLease(subscription._id, subscription.lockUntil);
   }
 });
 
 export {
-  getPlans,
   createSubscription,
+  getSubscription,
   pauseSubscription,
   resumeSubscription,
   cancelSubscription,

@@ -1,5 +1,5 @@
 import express from "express";
-import { handleRazorpayWebhook } from "../controllers/webhook.controller.js";
+import { handleRazorpayWebhook } from "../controllers/webhookEvent.controller.js";
 
 const router = express.Router();
 

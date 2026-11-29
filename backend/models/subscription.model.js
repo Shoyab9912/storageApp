@@ -1,12 +1,15 @@
-import { model, Schema } from "mongoose";
+import { Schema, model } from "mongoose";
 
 const subscriptionSchema = new Schema(
   {
-    subscriptionId: {
+    idempotencyKey: {
       type: String,
       required: true,
       unique: true,
-      index: true,
+    },
+    subscriptionId: {
+      type: String,
+      default: null,
     },
     planId: {
       type: String,
@@ -17,11 +20,11 @@ const subscriptionSchema = new Schema(
       ref: "User",
       required: true,
       unique: true,
-      index: true,
     },
     status: {
       type: String,
       enum: [
+        "creating",
         "created",
         "active",
         "pending",
@@ -30,8 +33,10 @@ const subscriptionSchema = new Schema(
         "cancelled",
         "expired",
         "authenticated",
+        "failed",
+        "completed"
       ],
-      default: "created",
+      default: "creating",
     },
     pausedAt: {
       type: Date,
@@ -45,10 +50,6 @@ const subscriptionSchema = new Schema(
       type: Date,
       default: null,
     },
-    processedEventIds: {
-      type: [String],
-      default: [],
-    },
     cancelledAt: {
       type: Date,
       default: null,
@@ -57,10 +58,27 @@ const subscriptionSchema = new Schema(
       type: Date,
       default: null,
     },
+    lockUntil: {
+      type: Date,
+      default: null,
+    },
   },
   {
     timestamps: true,
   },
+);
+
+subscriptionSchema.index(
+  { subscriptionId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { subscriptionId: { $type: "string" } },
+  },
+);
+
+subscriptionSchema.index(
+  { status: 1, gracePeriodEndsAt: 1 },
+  { partialFilterExpression: { status: "cancelled" } },
 );
 
 const Subscription = model("Subscription", subscriptionSchema);

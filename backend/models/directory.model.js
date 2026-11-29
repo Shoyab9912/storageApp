@@ -14,22 +14,14 @@ const directorySchema = new Schema({
     type: Number,
     default: 0,
   },
+  binSize: {
+    type: Number,
+    default: 0,
+  },
   parentDirId: {
     type: Schema.Types.ObjectId,
     ref: "Directory",
     default: null,
-    index: true,
-  },
-  sharedWith: [
-    {
-      userId: { type: Schema.Types.ObjectId, ref: "User" },
-      permission: { type: String, enum: ["viewer", "editor"] },
-    },
-  ],
-  shareLink: {
-    token: { type: String, default: null },
-    permission: { type: String, enum: ["viewer", "editor"] },
-    expiresAt: { type: Date, default: null },
   },
   path: {
     type: [Schema.Types.ObjectId],

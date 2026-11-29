@@ -1,24 +1,18 @@
+import { env } from "./env.js";
+
+const GB = 1024 ** 3;
 
 export const PLANS = {
-  [process.env.RZP_BASIC_MONTHLY]: {
-    storageQuotaBytes: 2 * 1024 ** 3,
-  },
-  [process.env.RZP_BASIC_YEARLY]: {
-    storageQuotaBytes: 2 * 1024 ** 3,
-  },
-  [process.env.RZP_PRO_MONTHLY]: {
-    storageQuotaBytes: 5 * 1024 ** 3,
-  },
-  [process.env.RZP_PRO_YEARLY]: {
-    storageQuotaBytes: 5 * 1024 ** 3,
-  },
-  [process.env.RZP_PREMIUM_MONTHLY]: {
-    storageQuotaBytes: 50 * 1024 ** 3,
-  },
-  [process.env.RZP_PREMIUM_YEARLY]: {
-    storageQuotaBytes: 10 * 1024 ** 3,
-  },
+  basic_monthly:   { razorpayPlanId: env.RZP_BASIC_MONTHLY,   totalCount: 12, storageQuotaBytes: 5 * GB },
+  basic_yearly:    { razorpayPlanId: env.RZP_BASIC_YEARLY,    totalCount: 5,  storageQuotaBytes: 5 * GB },
+  pro_monthly:     { razorpayPlanId: env.RZP_PRO_MONTHLY,     totalCount: 12, storageQuotaBytes: 10 * GB },
+  pro_yearly:      { razorpayPlanId: env.RZP_PRO_YEARLY,      totalCount: 5,  storageQuotaBytes: 10 * GB },
+  premium_monthly: { razorpayPlanId: env.RZP_PREMIUM_MONTHLY, totalCount: 12, storageQuotaBytes: 20 * GB },
+  premium_yearly:  { razorpayPlanId: env.RZP_PREMIUM_YEARLY,  totalCount: 5,  storageQuotaBytes: 20 * GB },
 };
 
+export const PLAN_BY_RAZORPAY_ID = Object.fromEntries(
+  Object.values(PLANS).map((plan) => [plan.razorpayPlanId, plan])
+);
 
-export const FREE_STORAGE_BYTES =  1 * 1024  ** 3;
+export const FREE_STORAGE_BYTES = 3 * GB;

@@ -1,19 +1,49 @@
 import express from "express";
-import { deleteFile, renameFile, downloadFile, serveFile,uploadInitiate,cancelUpload,uploadComplete } from "../controllers/file.controller.js";
-import checkAuth from "../middlewares/auth.middleware.js";
-import {loadSubscription,writeAccess} from "../middlewares/subscription.middleware.js"
+import {
+  deleteFile,
+  renameFile,
+  downloadFile,
+  serveFile,
+  uploadInitiate,
+  cancelUpload,
+  uploadComplete,
+  getBinFiles,
+  restoreFile,
+  permanentDeleteFile,
+  emptyBin,
+  getBinFile,
+  moveFile,
+} from "../controllers/file.controller.js";
+import { checkAuth } from "../middlewares/auth.middleware.js";
+import {
+  loadSubscription,
+  writeAccess,
+} from "../middlewares/subscription.middleware.js";
 import validateObjectId from "../middlewares/validObjectId.middleware.js";
+import { requireCsrf } from "../middlewares/csrf.middleware.js";
 
-const router = express.Router()
+const router = express.Router();
 
-router.use(checkAuth)
+router.use(checkAuth);
+router.use(requireCsrf)
 
-router.param("parentDirId", validateObjectId)
-router.param('id', validateObjectId)
+router.param("parentDirId", validateObjectId);
+router.param("id", validateObjectId);
+router.param("fileId", validateObjectId);
+
+router.post("/upload/initiate", loadSubscription, writeAccess, uploadInitiate);
+router.post("/upload/complete", loadSubscription, writeAccess, uploadComplete);
+router.delete("/cancel/:fileId", loadSubscription, writeAccess, cancelUpload);
+
+router.get("/bin", getBinFiles);
+router.get("/bin/:id", getBinFile);
+router.delete("/bin", emptyBin);
+router.delete("/bin/:id", permanentDeleteFile);
+router.patch("/bin/:id/restore", restoreFile);
+
 router.get("/:id/download", downloadFile);
 router.get("/:id", serveFile);
 router.route("/:id").patch(renameFile).delete(deleteFile);
-router.post("/upload/initiate",loadSubscription,writeAccess,uploadInitiate)
-router.post("/upload/complete",loadSubscription,writeAccess,uploadComplete)
-router.delete("/cancel/:fileId",loadSubscription,writeAccess,cancelUpload)
-export default router; 
+router.patch("/:id/move", moveFile);
+
+export default router;

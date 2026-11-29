@@ -1,6 +1,12 @@
 import express from "express";
-import checkAuth from "../middlewares/auth.middleware.js";
+import { checkAuth } from "../middlewares/auth.middleware.js";
 import validateObjectId from "../middlewares/validObjectId.middleware.js";
+import { validateBody } from "../middlewares/validation.middleware.js";
+import {
+  shareSchema,
+  updatePermissionSchema,
+  createLinkSchema,
+} from "../validators/shareSchema.validator.js";
 import {
   getAllSharedUsers,
   revokeAccessViaEmail,
@@ -8,27 +14,43 @@ import {
   updatePermission,
   createShareLink,
   revokeShareLink,
-  acceessViaLink,
+  getShareLink,
+  accessViaLink,
+  accessNestedFileViaLink,
+  accessNestedDirectoryViaLink,
+  getSharedWithMe,
 } from "../controllers/share.controller.js";
-import getAccess from "../utils/getAccess.js";
+import { requireCsrf } from "../middlewares/csrf.middleware.js";
 
 const router = express.Router();
 
-router.use(checkAuth);
+router.param("fileId", validateObjectId);
+router.param("dirId", validateObjectId);
 router.param("resourceId", validateObjectId);
 router.param("userId", validateObjectId);
+
+router.get("/shared-with-me", checkAuth, getSharedWithMe);
+router.get("/:token", accessViaLink);
+router.get("/:token/files/:fileId", accessNestedFileViaLink);
+router.get("/:token/directories/:dirId", accessNestedDirectoryViaLink);
+
+router.use(checkAuth);
+router.use(requireCsrf)
+
 router
   .route("/:resourceType/:resourceId")
-  .post(shareViaEmail)
+  .post(validateBody(shareSchema), shareViaEmail)
   .get(getAllSharedUsers);
+
 router
   .route("/:resourceType/:resourceId/link")
-  .post(createShareLink)
+  .post(validateBody(createLinkSchema), createShareLink)
+  .get(getShareLink)
   .delete(revokeShareLink);
+
 router
   .route("/:resourceType/:resourceId/:userId")
   .delete(revokeAccessViaEmail)
-  .patch(updatePermission);
-router.route("/:token").get(acceessViaLink);
+  .patch(validateBody(updatePermissionSchema), updatePermission);
 
 export default router;

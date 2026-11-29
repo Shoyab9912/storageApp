@@ -1,191 +1,174 @@
 import asyncHandler from "../utils/asyncHandler.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
-import { UnauthorizedError, NotFoundError,BadRequestError,ForbiddenError } from "../utils/errors.js";
-import User from "../models/user.model.js";
-import Session from "../models/session.model.js";
-import File from "../models/file.model.js";
-import Directory from "../models/directory.model.js";
 import {
-  deleteResources,
-  createGetSignedUrl,
-  deleteResource,
-} from "../services/s3.service.js";
+  NotFoundError,
+  BadRequestError,
+  ForbiddenError,
+} from "../utils/errors.js";
+import User from "../models/user.model.js";
+import File from "../models/file.model.js";
+import Directory from "../models/directory.model.js";;
+import { userKey } from "../utils/session.js";
+import redis from "../config/redis.js";
+import { destroyAllSessions } from "../utils/session.js";
 import { ROLES } from "../constants/roles.js";
-import { updateParentDirectorySize } from "./file.controller.js";
+
 
 const adminLogout = asyncHandler(async (req, res) => {
   const { userId } = req.params;
 
-  await Session.deleteMany({ userId });
-  res.clearCookie("sessionId", {
-    httpOnly: true,
-    signed: true,
-    sameSite: "lax",
-    maxAge: 60 * 60 * 24 * 7,
-  });
-  return res.sendStatus(204);
-});
+  await destroyAllSessions(userId);
 
-const adminLogoutAll = asyncHandler(async (req, res) => {
-  await Session.deleteMany({
-    userId: { $ne: req.user._id },
-  });
   return res.sendStatus(204);
 });
 
 const getAllUsers = asyncHandler(async (req, res) => {
-  const users = await User.find().lean().select("name email picture role");
-  const userSessions = await Session.find({
-    userId: { $in: users.map((u) => u._id) },
-  }).lean();
-  const allSessions = new Set(userSessions.map((s) => s.userId.toString()));
-  const usersWithStatus = users.map((u) => {
+  const page = Math.max(Number(req.query.page) || 1, 1);
+  const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 100);
+
+  const users = await User.find({}, "name email picture role")
+    .sort({ createdAt: -1, _id: -1 }) 
+    .skip((page - 1) * limit)
+    .limit(limit)
+    .lean();
+
+  let counts = [];
+  if (users.length) {
+    try {
+      const pipeline = redis.pipeline();
+      users.forEach((u) => pipeline.scard(userKey(u._id)));
+      counts = await pipeline.exec(); 
+    } catch (error) {
+      console.error("Redis pipeline failed:", error);
+    }
+  }
+
+  const usersWithStatus = users.map((u, i) => {
+    const [err, count] = counts[i] ?? [true, 0];
+    if (err) console.error(`Session count failed for ${u._id}:`, err);
     return {
       id: u._id,
       name: u.name,
       email: u.email,
-      isLoggedIn: allSessions.has(u._id.toString()),
+      picture: u.picture,
+      role: u.role,
+      isLoggedIn: !err && count > 0,
     };
   });
+
   return res
     .status(200)
-    .json(new ApiResponse(200, "Users fetched", usersWithStatus));
-});
-
-const hardDeleteUser = asyncHandler(async (req, res) => {
-  const { userId } = req.params;
-  const session = await Session.deleteMany({ userId });
-  const user = await User.deleteOne({ _id: userId });
-  const files = await File.find({ userId }, " extension ").lean();
-
-  if (files.length > 0) {
-    const keys = files.map(({ _id, extension }) => ({
-      Key: `${_id.toString()}${extension}`,
-    }));
-
-    await deleteResources(keys);
-
-    await File.deleteMany({ userId });
-  }
-
-  const directories = await Directory.deleteMany({ userId });
-  return res
-    .status(200)
-    .json(new ApiResponse(200, "User deleted successfully"));
+    .json(
+      new ApiResponse(200, "Users fetched", {
+        users: usersWithStatus,
+        page,
+        limit,
+      }),
+    );
 });
 
 const changeRole = asyncHandler(async (req, res) => {
   const { userId } = req.params;
   const { role } = req.body;
 
-  const validRoles = [ROLES.ADMIN, ROLES.MANAGER, ROLES.USER];
-
-  if (!validRoles.includes(role)) {
-    throw new BadRequestError("Invalid role");
-  }
-
+  if (![ROLES.ADMIN, ROLES.USER].includes(role)) throw new BadRequestError("Invalid role");
   if (req.user._id.toString() === userId) {
     throw new ForbiddenError("You cannot change your own role");
   }
 
-  if (role === ROLES.OWNER) {
-    throw new ForbiddenError("Cannot assign Owner role");
+  const updated = await User.findOneAndUpdate(
+    { _id: userId, isDeleted: { $ne: true }, role: { $nin: [ROLES.OWNER, role] } },
+    { role },
+    { select: "_id" },
+  );
+
+  if (!updated) {
+    const target = await User.findById(userId, "role isDeleted").lean();
+    if (!target || target.isDeleted) throw new NotFoundError("User not found");
+    if (target.role === role) throw new BadRequestError("User already has this role");
+    throw new ForbiddenError("You cannot modify this user");
   }
 
-  const targetUser = await User.findById(userId);
-
-  if (!targetUser) {
-    throw new NotFoundError("User not found");
-  }
-
-  if (targetUser.role === ROLES.OWNER) {
-    throw new ForbiddenError("Owner role cannot be modified");
-  }
-
-  if (targetUser.role === role) {
-    throw new BadRequestError("User already has this role");
-  }
-
-  switch (req.user.role) {
-    case ROLES.OWNER:
-      break;
-
-    case ROLES.ADMIN:
-      if (targetUser.role === ROLES.ADMIN) {
-        throw new ForbiddenError("Cannot modify another Admin");
-      }
-
-      if (![ROLES.MANAGER, ROLES.USER].includes(role)) {
-        throw new ForbiddenError("Admin can only assign Manager or User roles");
-      }
-      break;
-
-    default:
-      throw new ForbiddenError(
-        "You don't have permission to change user roles",
-      );
-  }
-
-  targetUser.role = role;
-  await targetUser.save();
-
-  return res
-    .status(200)
-    .json(new ApiResponse(200, "User role updated successfully"));
+  await destroyAllSessions(userId);
+  return res.status(200).json(new ApiResponse(200, "User role updated successfully"));
 });
+
 
 const viewFiles = asyncHandler(async (req, res) => {
   const { userId } = req.params;
-  const files = await File.find({ userId }).lean();
+  const page = Math.max(Number(req.query.page) || 1, 1);
+  const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 100);
+
+  const files = await File.find(
+    { userId },
+    "name extension size parentDirId createdAt",
+  )
+    .sort({ createdAt: -1, _id: -1 })
+    .skip((page - 1) * limit)
+    .limit(limit)
+    .lean();
+
   return res
     .status(200)
-    .json(new ApiResponse(200, "User files fetched", files));
+    .json(new ApiResponse(200, "User files fetched", { files, page, limit }));
 });
 
 const viewDirectories = asyncHandler(async (req, res) => {
   const { userId } = req.params;
-  const directories = await Directory.find({ userId }).lean();
+  const page = Math.max(Number(req.query.page) || 1, 1);
+  const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 100);
+
+  const directories = await Directory.find(
+    { userId },
+    "name parentDirId size createdAt",
+  )
+    .sort({ createdAt: -1, _id: -1 })
+    .skip((page - 1) * limit)
+    .limit(limit)
+    .lean();
+
   return res
     .status(200)
-    .json(new ApiResponse(200, "User directories fetched", directories));
+    .json(
+      new ApiResponse(200, "User directories fetched", {
+        directories,
+        page,
+        limit,
+      }),
+    );
 });
 
-const viewSingleFile = asyncHandler(async (req, res, next) => {
-  const file = await File.findOne({
-    _id: req.params.fileId,
-  }).lean();
 
-  if (!file) {
-    throw new NotFoundError("File not found");
+const RESTORE_WINDOW_MS = 29 * 24 * 60 * 60 * 1000; 
+const restoreUser = asyncHandler(async (req, res) => {
+  const { userId } = req.params;
+  
+
+  const restored = await User.findOneAndUpdate(
+    {
+      _id: userId,
+      isDeleted: true,
+      deletedAt: { $gt: new Date(Date.now() - RESTORE_WINDOW_MS) },
+    },
+    { isDeleted: false, deletedAt: null },
+    { select: "_id" },
+  );
+
+  if (!restored) {
+    throw new NotFoundError(
+      "No restorable user found (not deleted, or past the restore window)",
+    );
   }
 
-  const url = await createGetSignedUrl({
-    key: `${file._id.toString()}${file.extension}`,
-  });
-  return res.redirect(url);
+  return res.status(200).json(new ApiResponse(200, "User restored"));
 });
 
-const deleteFile = asyncHandler(async (req, res) => {
-  const { userId, fileId } = req.params;
-  const file = await File.findOne({ _id: fileId, userId }).lean();
-  if (!file) throw new NotFoundError("File not found");
-
-  await deleteResource(`${file._id.toString()}${file.extension}`);
-  await File.deleteOne({ _id: fileId });
-  await updateParentDirectorySize(file.parentDirId, -file.size);
-  return res
-    .status(200)
-    .json(new ApiResponse(200, "File deleted successfully"));
-});
 
 export {
-  adminLogoutAll,
   getAllUsers,
   adminLogout,
-  hardDeleteUser,
   changeRole,
   viewFiles,
   viewDirectories,
-  viewSingleFile,
-  deleteFile,
+  restoreUser,
 };

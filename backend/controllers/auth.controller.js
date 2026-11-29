@@ -1,134 +1,361 @@
-import { sendOTPEmail } from "../services/email.service.js ";
-import { UnauthorizedError, ValidationError } from "../utils/errors.js";
+import mongoose from "mongoose";
+import {
+  createSession,
+  destroySession,
+  destroyAllSessions,
+} from "../utils/session.js";
+import { setAuthCookies, clearAuthCookies } from "../utils/cookies.js";
+import { enqueueOtpEmail } from "../queues/email.queue.js";
+import { createOtp, verifyOtp, clearOtp } from "../utils/otp.js";
+import {
+  BadRequestError,
+  ConflictError,
+  UnauthorizedError,
+  ValidationError,
+} from "../utils/errors.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { verifyToken } from "../services/googleAuth.service.js";
 import User from "../models/user.model.js";
 import Directory from "../models/directory.model.js";
-import Session from "../models/session.model.js";
-import mongoose from "mongoose";
-import redis from "../config/redis.js";
-import {
-  sendOTPSchema,
-  verifyOTPSchema,
-} from "../validators/authSchema.validator.js";
 
-const sendOTP = asyncHandler(async (req, res) => {
-  const { success, data, error } = sendOTPSchema.safeParse(req.body);
+const userRegister = asyncHandler(async (req, res) => {
+  const { name, email, password } = req.body;
 
-  if (!success) {
-    throw new ValidationError("Invalid email", error.flatten().fieldErrors);
+  const existingUser = await User.findOne({ email });
+
+  if (existingUser) {
+    if (existingUser.isDeleted) {
+      throw new ConflictError(
+        "An account with this email is scheduled for deletion.",
+      );
+    }
+    if (existingUser.isVerified) {
+      throw new ConflictError("User already exists.");
+    }
+
+    existingUser.name = name;
+    existingUser.password = password;
+    await existingUser.save();
+  } else {
+    await User.create({ name, email, password, isVerified: false });
   }
 
-  const result = await sendOTPEmail(data.email);
-  return res.status(200).json(new ApiResponse(200,"sent successfully",result));
+  const otp = await createOtp(email);
+
+  await enqueueOtpEmail({ email, otp, type: "verification" });
+
+  return res
+    .status(201)
+    .json(new ApiResponse(201, "Verification code sent to email.", { email }));
 });
 
-const verifyOTP = asyncHandler(async (req, res) => {
-  const { success, data, error } = verifyOTPSchema.safeParse(req.body);
+const verifyUserOtp = asyncHandler(async (req, res) => {
+  const { email, otp } = req.body;
 
-  if (!success) {
-    throw new ValidationError("input all fields", error.flatten().fieldErrors);
+  const pendingUser = await User.exists({
+    email,
+    isVerified: false,
+    isDeleted: { $ne: true },
+  });
+
+  if (!pendingUser) {
+    throw new BadRequestError("Invalid or expired verification code.");
   }
 
-  const { email, otp } = data;
+  await verifyOtp(email, otp);
 
+  let verifiedUser;
 
-  const otpRecord = await redis.get(`otp:${email}`);
+  await mongoose.connection.transaction(async (session) => {
+    const rootDirId = new mongoose.Types.ObjectId();
 
-  if (!otpRecord) {
-    throw new ValidationError("Invalid OTP");
-  }
+    const updated = await User.findOneAndUpdate(
+      { email, isVerified: false, isDeleted: { $ne: true } },
+      { $set: { isVerified: true, rootDirId } },
+      { session, returnDocument: "after" },
+    );
 
-  if (otpRecord !== otp) {
-    throw new ValidationError("Invalid OTP");
-  }
+    if (!updated) {
+      throw new BadRequestError("Invalid or expired verification code.");
+    }
 
-  return res.status(200).json(
-    new ApiResponse(200, {
-      success: true,
-      message: "OTP verified successfully",
-    }),
-  );
+    await Directory.create(
+      [
+        {
+          _id: rootDirId,
+          parentDirId: null,
+          name: `root-${email}`,
+          userId: updated._id,
+          path: [rootDirId],
+        },
+      ],
+      { session },
+    );
+
+    verifiedUser = updated;
+  });
+
+  await clearOtp(email).catch((err) => {
+    console.error("Failed to clear OTP key:", err);
+  });
+
+  const token = await createSession(verifiedUser);
+  setAuthCookies(res, token);
+
+  return res
+    .status(200)
+    .json(new ApiResponse(200, "Email verified successfully."));
 });
 
-const loginWithGoogle = asyncHandler(async (req, res) => {
-  const { idToken } = req.body;
-  if (!idToken || idToken.trim() === "") {
-    throw new ValidationError("ID Token is required");
-  }
-  const { email, name, picture } = await verifyToken(idToken);
+const resendUserOtp = asyncHandler(async (req, res) => {
+  const { email } = req.body;
 
-  let user = await User.findOne({ email });
-  let session;
+  const pendingUser = await User.findOneAndUpdate(
+    { email, isVerified: false, isDeleted: { $ne: true } },
+    { $currentDate: { updatedAt: true } },
+    { projection: { _id: 1 } },
+  ).lean();
+
+  if (pendingUser) {
+    const otp = await createOtp(email);
+    await enqueueOtpEmail({ email, otp, type: "verification" });
+  }
+
+  return res
+    .status(200)
+    .json(
+      new ApiResponse(
+        200,
+        "If an unverified account exists, a new verification code has been sent.",
+      ),
+    );
+});
+
+const login = asyncHandler(async (req, res) => {
+  const { email, password } = req.body;
+
+  const user = await User.findOne({ email });
+
+  if (!user || !user.password) {
+    throw new UnauthorizedError("Invalid credentials");
+  }
+
+  if (user.isDeleted) {
+    throw new UnauthorizedError("User account has been deleted");
+  }
+
+  const isPasswordMatched = await user.verifyPassword(password);
+  if (!isPasswordMatched) {
+    throw new UnauthorizedError("Invalid credentials");
+  }
+
+  if (!user.isVerified) {
+    throw new UnauthorizedError("Please verify your email before logging in");
+  }
+
+  const token = await createSession(user);
+  setAuthCookies(res,token);
+
+  return res.status(200).json(new ApiResponse(200, "Login successful"));
+});
+
+const logout = asyncHandler(async (req, res) => {
+  const sessionId = req.signedCookies.sessionId;
+
+  if (sessionId) {
+    await destroySession(sessionId);
+  }
+
+  clearAuthCookies(res);
+
+  return res.status(200).json(new ApiResponse(200, "Logged out"));
+});
+
+const forgotPassword = asyncHandler(async (req, res) => {
+  const { email } = req.body;
+
+  const user = await User.findOne({
+    email,
+    isVerified: true,
+    isDeleted: { $ne: true },
+  })
+    .select("_id password")
+    .lean();
+
+  if (user && user.password) {
+    const otp = await createOtp(`reset:${email}`);
+    await enqueueOtpEmail({ email, otp, type: "reset" });
+  }
+
+  return res
+    .status(200)
+    .json(
+      new ApiResponse(
+        200,
+        "If an account exists with this email, a password reset code has been sent.",
+      ),
+    );
+});
+
+const resetPassword = asyncHandler(async (req, res) => {
+  const { email, otp, newPassword } = req.body;
+
+  const user = await User.findOne({
+    email,
+    isVerified: true,
+    isDeleted: { $ne: true },
+  });
+
+  if (!user || !user.password) {
+    throw new BadRequestError("Invalid or expired verification code.");
+  }
+
+  await verifyOtp(`reset:${email}`, otp);
+
+  user.password = newPassword;
+  await user.save();
+
+  await clearOtp(`reset:${email}`).catch(() => {});
+  await destroyAllSessions(user._id);
+  clearAuthCookies(res);
+
+  return res
+    .status(200)
+    .json(new ApiResponse(200, "Password reset successfully. Please log in."));
+});
+
+const findOrCreateOAuthUser = async ({
+  email,
+  name,
+  picture,
+  loginProvider,
+}) => {
+  const normalizedEmail = email.trim().toLowerCase();
+  let user = await User.findOne({ email: normalizedEmail });
 
   if (user) {
     if (user.isDeleted) {
       throw new UnauthorizedError("User account has been deleted");
     }
-    session = await Session.create({ userId: user._id });
-  } else {
-    const mongooseSession = await mongoose.startSession();
-    mongooseSession.startTransaction();
-    try {
-      const userId = new mongoose.Types.ObjectId();
-      const rootDirId = new mongoose.Types.ObjectId();
-      console.log(userId, rootDirId);
-      user = new User({
-        _id: userId,
-        email,
-        name,
-        picture,
-        rootDirId,
-        loginProvider: "google",
-      });
-      await user.save({ session: mongooseSession });
-      const dir = new Directory({
-        _id: rootDirId,
-        parentDirId: null,
-        name: `root-${email}`,
-        userId,
-        path: [rootDirId],
+
+    if (!user.isVerified) {
+      await mongoose.connection.transaction(async (session) => {
+        const rootDirId = new mongoose.Types.ObjectId();
+
+        const updated = await User.findOneAndUpdate(
+          { _id: user._id, isVerified: false },
+          {
+            $set: {
+              isVerified: true,
+              rootDirId,
+              picture: user.picture || picture || "",
+            },
+          },
+          { session, returnDocument: "after" },
+        );
+
+        if (updated) {
+          await Directory.create(
+            [
+              {
+                _id: rootDirId,
+                parentDirId: null,
+                name: `root-${normalizedEmail}`,
+                userId: updated._id,
+                path: [rootDirId],
+              },
+            ],
+            { session },
+          );
+          user = updated;
+        }
       });
 
-      await dir.save({ session: mongooseSession });
-
-      session = await Session.create([{ userId: user._id }], {
-        session: mongooseSession,
-      });
-      await mongooseSession.commitTransaction();
-    } catch (err) {
-      await mongooseSession.abortTransaction();
-      throw err;
-    } finally {
-      await mongooseSession.endSession();
+      await clearOtp(normalizedEmail).catch(() => {});
     }
+
+    return user;
   }
 
-  const sessionId = session._id?.toString() ?? session[0]?._id.toString();
-  res.cookie("sessionId", sessionId, {
-    signed: true,
-    httpOnly: true,
-    sameSite: "lax",
-    maxAge: 60 * 60 * 24 * 7 * 1000,
+  await mongoose.connection.transaction(async (session) => {
+    const userId = new mongoose.Types.ObjectId();
+    const rootDirId = new mongoose.Types.ObjectId();
+
+    const [createdUser] = await User.create(
+      [
+        {
+          _id: userId,
+          email: normalizedEmail,
+          name: name || normalizedEmail.split("@")[0],
+          picture: picture || "",
+          rootDirId,
+          loginProvider,
+          isVerified: true,
+        },
+      ],
+      { session },
+    );
+
+    await Directory.create(
+      [
+        {
+          _id: rootDirId,
+          parentDirId: null,
+          name: `root-${normalizedEmail}`,
+          userId,
+          path: [rootDirId],
+        },
+      ],
+      { session },
+    );
+
+    user = createdUser;
   });
 
-  return res
-    .status(200)
-    .json(new ApiResponse(200, { success: true, message: "Login successful" }));
+  return user;
+};
+
+const loginWithGoogle = asyncHandler(async (req, res) => {
+  const { idToken } = req.body;
+
+  if (!idToken?.trim()) {
+    throw new ValidationError("ID token is required");
+  }
+
+  const { email, name, picture } = await verifyToken(idToken);
+
+  if (!email) {
+    throw new UnauthorizedError("Google account email is required");
+  }
+
+  const user = await findOrCreateOAuthUser({
+    email,
+    name,
+    picture,
+    loginProvider: "google",
+  });
+
+  const token = await createSession(user);
+  setAuthCookies(res, token);
+
+  return res.status(200).json(new ApiResponse(200, "Google login successful"));
 });
 
 const gitHubLogin = asyncHandler(async (req, res) => {
-  console.log("GitHub login initiated");
-  const url = `https://github.com/login/oauth/authorize?client_id=${process.env.GIT_CLIENT_ID}&scope=user:email`;
-  console.log("Redirecting to GitHub OAuth URL:", url);
-  res.redirect(url);
+  const url =
+    `https://github.com/login/oauth/authorize` +
+    `?client_id=${env.GIT_CLIENT_ID}` +
+    `&scope=read:user%20user:email`;
+
+  return res.redirect(url);
 });
 
 const gitHubCallback = asyncHandler(async (req, res) => {
   const { code } = req.query;
+
   if (!code) {
-    throw new ValidationError("Code is required");
+    throw new ValidationError("GitHub authorization code is required");
   }
 
   const tokenResponse = await fetch(
@@ -140,98 +367,74 @@ const gitHubCallback = asyncHandler(async (req, res) => {
         Accept: "application/json",
       },
       body: JSON.stringify({
-        client_id: process.env.GIT_CLIENT_ID,
-        client_secret: process.env.GIT_SECRET,
+        client_id: env.GIT_CLIENT_ID,
+        client_secret: env.GIT_SECRET,
         code,
       }),
     },
   );
+
   const tokenData = await tokenResponse.json();
 
-  
-
-  if (tokenData.error) {
+  if (!tokenResponse.ok || tokenData.error || !tokenData.access_token) {
     throw new UnauthorizedError("GitHub authentication failed");
   }
+
   const accessToken = tokenData.access_token;
 
-  const userResponse = await fetch("https://api.github.com/user", {
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-    },
-  });
+  const [userResponse, emailResponse] = await Promise.all([
+    fetch("https://api.github.com/user", {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: "application/vnd.github+json",
+      },
+    }),
+    fetch("https://api.github.com/user/emails", {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: "application/vnd.github+json",
+      },
+    }),
+  ]);
 
-  const emailResponse = await fetch("https://api.github.com/user/emails", {
-    method: "GET",
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-    },
-  });
+  if (!userResponse.ok || !emailResponse.ok) {
+    throw new UnauthorizedError("Could not retrieve GitHub account details");
+  }
 
-  const { name, avatar_url } = await userResponse.json();
+  const githubUser = await userResponse.json();
   const emailData = await emailResponse.json();
+
   const primaryEmailObj = emailData.find(
     (emailObj) => emailObj.primary && emailObj.verified,
   );
 
-  if (!primaryEmailObj) {
+  if (!primaryEmailObj?.email) {
     throw new ValidationError(
       "No verified primary email found in GitHub account",
     );
   }
-  const email = primaryEmailObj.email;
-  // console.log(email, name, avatar_url);
 
-  let user = await User.findOne({ email });
-  let session;
-  if (user) {
-    if (user.isDeleted) {
-      throw new UnauthorizedError("User account has been deleted");
-    }
-    session = await Session.create({ userId: user._id });
-  } else {
-    const mongooseSession = await mongoose.startSession();
-    mongooseSession.startTransaction();
-    try {
-      const userId = new mongoose.Types.ObjectId();
-      const rootDirId = new mongoose.Types.ObjectId();
-      console.log(userId, rootDirId);
-      user = new User({
-        _id: userId,
-        email,
-        name,
-        picture: avatar_url,
-        rootDirId,
-        loginProvider: "github",
-      });
-      await user.save({ session: mongooseSession });
-      const dir = new Directory({
-        _id: rootDirId,
-        parentDirId: null,
-        name: `root-${email}`,
-        userId,
-        path: [rootDirId],
-      });
-      await dir.save({ session: mongooseSession });
-      session = await Session.create([{ userId: user._id }], {
-        session: mongooseSession,
-      });
-      await mongooseSession.commitTransaction();
-    } catch (err) {
-      await mongooseSession.abortTransaction();
-      throw err;
-    } finally {
-      await mongooseSession.endSession();
-    }
-  }
+  const user = await findOrCreateOAuthUser({
+    email: primaryEmailObj.email,
+    name: githubUser.name || githubUser.login,
+    picture: githubUser.avatar_url,
+    loginProvider: "github",
+  });
 
-  const sessionId = session._id?.toString() ?? session[0]?._id?.toString();
-  res.cookie("sessionId", sessionId, {
-    signed: true,
-    httpOnly: true,
-    sameSite: "lax",
-    maxAge: 60 * 60 * 24 * 7 * 1000,   });
-  return res.redirect(process.env.CLIENT_URL);
+  const token = await createSession(user);
+  setAuthCookies(res, token);
+  return res.redirect(env.CLIENT_URL);
 });
 
-export { sendOTP, verifyOTP, loginWithGoogle, gitHubLogin, gitHubCallback };
+export {
+  userRegister,
+  verifyUserOtp,
+  resendUserOtp,
+  login,
+  logout,
+  loginWithGoogle,
+  gitHubLogin,
+  gitHubCallback,
+  forgotPassword,
+  resetPassword,
+};

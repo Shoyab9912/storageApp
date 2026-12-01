@@ -42,12 +42,12 @@ export function ResetPasswordPage() {
         backTo="/login"
         backLabel="Back to sign in"
       >
-        <Button
-          asChild
-          className="h-10 w-full rounded-md bg-brand text-sm font-medium text-white hover:bg-brand-hover"
+        <Link
+          to="/forgot-password"
+          className="inline-flex h-10 w-full items-center justify-center rounded-md bg-brand text-sm font-medium text-white hover:bg-brand-hover"
         >
-          <Link to="/forgot-password">Request new reset link</Link>
-        </Button>
+          Request new reset link
+        </Link>
       </AuthLayout>
     );
   }

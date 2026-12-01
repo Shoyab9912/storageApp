@@ -1,6 +1,6 @@
 import * as z from "zod";
 
-export const searchQuerySchema = z.object({
+export const searchSchema = z.object({
   q: z
     .string()
     .trim()

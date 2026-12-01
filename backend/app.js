@@ -11,6 +11,7 @@ import shareRoutes from "./routes/share.route.js";
 import subscriptionRoutes from "./routes/subscription.route.js";
 import webhookRoutes from "./routes/webhookEvent.route.js";
 import healthRoutes from "./routes/health.route.js";
+import searchRoutes from "./routes/search.route.js"
 import adminRoutes from "./routes/admin.route.js";
 import { errorHandler } from "./middlewares/errorHandler.middleware.js";
 import { generalRateLimiter } from "./middlewares/ratelimit.middleware.js";
@@ -67,6 +68,7 @@ app.use("/api/v1/shares", shareRoutes);
 app.use("/api/v1/subscriptions", subscriptionRoutes);
 app.use("/api/v1/health", healthRoutes);
 app.use("/api/v1/admin", adminRoutes);
+app.use("/api/v1/search",searchRoutes)
 
 app.use(errorHandler);
 

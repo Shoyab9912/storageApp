@@ -18,7 +18,7 @@ import { generalRateLimiter } from "./middlewares/ratelimit.middleware.js";
 
 const app = express();
 
-const allowedOrigins = [env.CORS_ORIGIN]
+const allowedOrigins = [env.CLIENT_URL]
 
 app.use(
   helmet({

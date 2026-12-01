@@ -21,7 +21,7 @@ const getNameAndEmail = asyncHandler(async (req, res) => {
 
   if (!user) {
     await destroyAllSessions(_id);
-    clearSessionCookie(res);
+    clearAuthCookie(res);
     return res.status(401).json(new ApiResponse(401, "Account not available"));
   }
 

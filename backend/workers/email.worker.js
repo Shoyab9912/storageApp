@@ -1,24 +1,31 @@
 import { Worker, UnrecoverableError } from "bullmq";
 import  redis from "../config/redis.js";
 import { EMAIL_QUEUE_NAME } from "../queues/email.queue.js";
-import { sendOtpEmail } from "../services/email.service.js";
+import { sendOtpEmail,sendResetPasswordEmail } from "../services/email.service.js";
 
-const VALID_TYPES = new Set(["verification", "reset"]);
 
 export const emailWorker = new Worker(
   EMAIL_QUEUE_NAME,
   async (job) => {
-    if (job.name !== "send-otp") {
-      throw new UnrecoverableError(`Unknown job name: ${job.name}`);
+  if (job.name === "send-otp") {
+      const { email, otp } = job.data ?? {};
+      if (!email || !otp) {
+        throw new UnrecoverableError("Invalid job payload for send-otp");
+      }
+      await sendOtpEmail({ email, otp });
+      return;
     }
 
-    const { email, otp, type = "verification" } = job.data ?? {};
-
-    if (!email || !otp || !VALID_TYPES.has(type)) {
-      throw new UnrecoverableError("Invalid job payload for send-otp");
+    if (job.name === "send-reset-link") {
+      const { email, resetUrl } = job.data ?? {};
+      if (!email || !resetUrl) {
+        throw new UnrecoverableError("Invalid job payload for send-reset-link");
+      }
+      await sendResetPasswordEmail({ email, resetUrl });
+      return;
     }
 
-    await sendOtpEmail({ email, otp, type });
+    throw new UnrecoverableError(`Unknown job name: ${job.name}`);
   },
   {
     connection: redis,

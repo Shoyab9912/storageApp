@@ -5,8 +5,9 @@ import {
   destroyAllSessions,
 } from "../utils/session.js";
 import { setAuthCookies, clearAuthCookies } from "../utils/cookies.js";
-import { enqueueOtpEmail } from "../queues/email.queue.js";
+import { enqueueOtpEmail,enqueueResetPasswordEmail } from "../queues/email.queue.js";
 import { createOtp, verifyOtp, clearOtp } from "../utils/otp.js";
+import { createResetToken, consumeResetToken } from "../utils/resetToken.js";
 import {
   BadRequestError,
   ConflictError,
@@ -16,6 +17,7 @@ import {
 import asyncHandler from "../utils/asyncHandler.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { verifyToken } from "../services/googleAuth.service.js";
+import { env } from "../config/env.js";
 import User from "../models/user.model.js";
 import Directory from "../models/directory.model.js";
 
@@ -184,8 +186,9 @@ const forgotPassword = asyncHandler(async (req, res) => {
     .lean();
 
   if (user && user.password) {
-    const otp = await createOtp(`reset:${email}`);
-    await enqueueOtpEmail({ email, otp, type: "reset" });
+    const token = await createResetToken(user._id);
+    const resetUrl = `${env.CLIENT_URL}/reset-password?token=${token}`;
+    await enqueueResetPasswordEmail({ email, resetUrl });
   }
 
   return res
@@ -193,30 +196,29 @@ const forgotPassword = asyncHandler(async (req, res) => {
     .json(
       new ApiResponse(
         200,
-        "If an account exists with this email, a password reset code has been sent.",
+        "If an account exists with this email, a password reset link has been sent.",
       ),
     );
 });
 
 const resetPassword = asyncHandler(async (req, res) => {
-  const { email, otp, newPassword } = req.body;
+  const { token, newPassword } = req.body;
+
+  const userId = await consumeResetToken(token);
 
   const user = await User.findOne({
-    email,
+    _id: userId,
     isVerified: true,
     isDeleted: { $ne: true },
   });
 
   if (!user || !user.password) {
-    throw new BadRequestError("Invalid or expired verification code.");
+    throw new BadRequestError("Invalid or expired password reset link.");
   }
-
-  await verifyOtp(`reset:${email}`, otp);
 
   user.password = newPassword;
   await user.save();
 
-  await clearOtp(`reset:${email}`).catch(() => {});
   await destroyAllSessions(user._id);
   clearAuthCookies(res);
 
@@ -224,6 +226,8 @@ const resetPassword = asyncHandler(async (req, res) => {
     .status(200)
     .json(new ApiResponse(200, "Password reset successfully. Please log in."));
 });
+
+
 
 const findOrCreateOAuthUser = async ({
   email,

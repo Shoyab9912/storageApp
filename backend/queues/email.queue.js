@@ -32,3 +32,18 @@ export async function enqueueOtpEmail({ email, otp, type = "verification" }) {
     { jobId: `otp_${type}_${idempotencyHash}` }
   );
 }
+
+
+export async function enqueueResetPasswordEmail({ email, resetUrl }) {
+  const idempotencyHash = crypto
+    .createHash("sha256")
+    .update(`reset-link:${email}:${resetUrl}`)
+    .digest("hex")
+    .slice(0, 24);
+
+  return emailQueue.add(
+    "send-reset-link",
+    { email, resetUrl },
+    { jobId: `reset_link_${idempotencyHash}` },
+  );
+}

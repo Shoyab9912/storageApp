@@ -41,11 +41,10 @@ export const forgotPasswordSchema = z.object({
 });
 
 export const resetPasswordSchema = z.object({
-  email: emailField,
-  otp: z
+  token: z
     .string()
     .trim()
-    .regex(/^\d{6}$/, "Verification code must be exactly 6 digits"),
+    .regex(/^[a-f0-9]{64}$/, "Invalid or expired password reset link"),
   newPassword: z
     .string()
     .min(8, "Password must be at least 8 characters long")

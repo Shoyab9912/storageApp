@@ -34,7 +34,7 @@ const subscriptionSchema = new Schema(
         "expired",
         "authenticated",
         "failed",
-        "completed"
+        "completed",
       ],
       default: "creating",
     },
@@ -58,10 +58,7 @@ const subscriptionSchema = new Schema(
       type: Date,
       default: null,
     },
-    lockUntil: {
-      type: Date,
-      default: null,
-    },
+    attemptId: { type: String },
   },
   {
     timestamps: true,

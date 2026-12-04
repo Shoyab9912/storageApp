@@ -37,7 +37,7 @@ export function AuthLayout({
         </Link>
       </header>
 
-      <main className="mx-auto flex w-full max-w-[360px] flex-1 flex-col justify-center px-6 pb-16">
+      <div className="mx-auto flex w-full max-w-[360px] flex-1 flex-col justify-center px-6 pb-16">
         {backTo && backLabel && (
           <Link
             to={backTo}
@@ -102,7 +102,7 @@ export function AuthLayout({
             {legal}
           </p>
         )}
-      </main>
+      </div>
     </div>
   );
 }

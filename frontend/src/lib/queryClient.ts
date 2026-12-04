@@ -1,10 +1,8 @@
 import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { toast } from "sonner";
-import type { ApiErrorResponse } from "@/types/api";
 import { navigateTo } from "@/lib/navigation";
-
-
+import type { ApiErrorResponse } from "@/types/api";
 
 export function getApiErrorMessage(
   error: unknown,
@@ -19,42 +17,45 @@ export function getApiErrorMessage(
   return fallback;
 }
 
-function handleGlobalApiError(
+export function handleGlobalApiError(
   error: unknown,
   meta?: Record<string, unknown>,
 ) {
   if (meta?.silentError) return;
-  if (!isAxiosError<ApiErrorResponse>(error)) return;
 
-  const status = error.response?.status;
-  const serverMessage = error.response?.data?.message;
+  if (isAxiosError<ApiErrorResponse>(error)) {
+    const status = error.response?.status;
+    const serverMessage = error.response?.data?.message;
 
-   if (status === 507) {
-    toast.error(serverMessage ?? "Storage quota exceeded", {
-      id: "quota-exceeded",
-      action: {
-        label: "Upgrade Plan",
-        onClick: () => {
-          navigateTo("/billing");
+    if (status === 507) {
+      toast.error(serverMessage ?? "Storage quota exceeded", {
+        id: "quota-exceeded",
+        action: {
+          label: "Upgrade Plan",
+          onClick: () => {
+            navigateTo("/billing");
+          },
         },
-      },
-    });
-    return;
+      });
+      return;
+    }
+
+    if (status === 429) {
+      toast.error(serverMessage ?? "Too many requests. Please wait a moment.", {
+        id: "rate-limit",
+      });
+      return;
+    }
+
+    if (status === 403) {
+      toast.error(serverMessage ?? "You don't have permission to do this.", {
+        id: "forbidden",
+      });
+      return;
+    }
   }
 
-
-  if (status === 429) {
-    toast.error(serverMessage ?? "Too many requests. Please wait a moment.", {
-      id: "rate-limit",
-    });
-    return;
-  }
-
-  if (status === 403) {
-    toast.error(serverMessage ?? "You don't have permission to do this.", {
-      id: "forbidden",
-    });
-  }
+  toast.error(getApiErrorMessage(error));
 }
 
 export const queryClient = new QueryClient({

@@ -7,6 +7,9 @@ import { RegisterPage } from "./pages/auth/RegisterPage";
 import { VerifyOtpPage } from "@/pages/auth/VerifyOtpPage";
 import { ForgotPasswordPage } from "./pages/auth/ForgotPasswordPage";
 import { ResetPasswordPage } from "./pages/auth/ResetPasswordPage";
+import { AppShell } from "./components/layout/AppShell";
+import { DrivePage } from "./pages/drive/DrivePage";
+
 
 function PlaceholderView({ title }: { title: string }) {
   return (
@@ -43,16 +46,27 @@ export const router = createBrowserRouter([
   {
     element: <ProtectedRoute />,
     children: [
-      { path: "/", element: <Navigate to="/drive" replace /> },
-      { path: "/drive", element: <PlaceholderView title="My Drive" /> },
       {
-        path: "/drive/folder/:dirId",
-        element: <PlaceholderView title="Folder" />,
+        element: <AppShell />,
+        children: [
+          { path: "/", element: <Navigate to="/drive" replace /> },
+         { path: "/drive", element: <DrivePage /> },
+          { path: "/drive/folder/:dirId", element: <DrivePage /> },
+          {
+            path: "/shared",
+            element: <PlaceholderView title="Shared with me" />,
+          },
+          { path: "/bin", element: <PlaceholderView title="Bin" /> },
+          {
+            path: "/billing",
+            element: <PlaceholderView title="Billing & Storage" />,
+          },
+          {
+            path: "/settings",
+            element: <PlaceholderView title="Account Settings" />,
+          },
+        ],
       },
-      { path: "/shared", element: <PlaceholderView title="Shared with me" /> },
-      { path: "/bin", element: <PlaceholderView title="Bin" /> },
-      { path: "/billing", element: <PlaceholderView title="Billing & Storage" /> },
-      { path: "/settings", element: <PlaceholderView title="Account Settings" /> },
     ],
   },
   {

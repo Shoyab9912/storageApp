@@ -1,19 +1,31 @@
 import { WifiOff } from "lucide-react";
-import { Outlet } from "react-router";
+import { Outlet, useLocation } from "react-router";
+import { ErrorBoundary } from "@/components/common/ErrorBoundary";
+import {
+  ErrorFallback,
+  type ErrorFallbackProps,
+} from "@/components/common/ErrorFallback";
+import { AppModals } from "@/components/layout/AppModals";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { Topbar } from "@/components/layout/Topbar";
 import {
   WriteAccessBanner,
   type WriteAccessMode,
 } from "@/components/layout/WriteAccessBanner";
-import { useIsOnline } from "@/hooks/useIsOnline";
 import { UploadDrawer } from "@/components/upload/UploadDrawer";
-
-
+import { useIsOnline } from "@/hooks/useIsOnline";
 
 interface AppShellProps {
   writeAccessMode?: WriteAccessMode;
   writeAccessMessage?: string;
+}
+
+function OverlayErrorFallback({ error, onRetry }: ErrorFallbackProps) {
+  return (
+    <div className="fixed right-4 bottom-4 z-50 w-full max-w-sm">
+      <ErrorFallback error={error} onRetry={onRetry} />
+    </div>
+  );
 }
 
 export function AppShell({
@@ -21,6 +33,7 @@ export function AppShell({
   writeAccessMessage,
 }: AppShellProps) {
   const isOnline = useIsOnline();
+  const { pathname } = useLocation();
 
   return (
     <div className="flex min-h-screen bg-canvas text-text-primary">
@@ -31,10 +44,14 @@ export function AppShell({
         Skip to main workspace
       </a>
 
-      <Sidebar />
+      <ErrorBoundary>
+        <Sidebar />
+      </ErrorBoundary>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <Topbar />
+        <ErrorBoundary>
+          <Topbar />
+        </ErrorBoundary>
 
         {!isOnline && (
           <div
@@ -47,20 +64,31 @@ export function AppShell({
           </div>
         )}
 
-        <WriteAccessBanner
-          mode={writeAccessMode}
-          message={writeAccessMessage}
-        />
+        <ErrorBoundary resetKey={pathname}>
+          <WriteAccessBanner
+            mode={writeAccessMode}
+            message={writeAccessMessage}
+          />
+        </ErrorBoundary>
 
-        <main
+        <div
           id="main-workspace"
           tabIndex={-1}
           className="flex-1 bg-canvas px-4 py-5 focus:outline-none lg:px-6 lg:py-6"
         >
-          <Outlet />
-        </main>
+          <ErrorBoundary resetKey={pathname}>
+            <Outlet />
+          </ErrorBoundary>
+        </div>
       </div>
-      <UploadDrawer />
+
+      <ErrorBoundary fallback={OverlayErrorFallback}>
+        <UploadDrawer />
+      </ErrorBoundary>
+
+      <ErrorBoundary fallback={OverlayErrorFallback} resetKey={pathname}>
+        <AppModals />
+      </ErrorBoundary>
     </div>
   );
 }

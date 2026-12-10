@@ -2,13 +2,22 @@ import { AlertTriangle, ShieldAlert } from "lucide-react";
 import { Link } from "react-router";
 import { cn } from "@/lib/utils";
 
-export type WriteAccessMode = "active" | "grace" | "readonly";
+export type WriteAccessMode = "active" | "paused" | "grace" | "readonly";
 
 interface WriteAccessBannerProps {
   mode: WriteAccessMode;
   message?: string;
   className?: string;
 }
+
+const DEFAULT_MESSAGES: Record<Exclude<WriteAccessMode, "active">, string> = {
+  paused:
+    "Your subscription is paused. You can keep using up to 3 GB of free storage or resume your plan anytime.",
+  grace:
+    "Your subscription is in a grace period. Update billing to keep uninterrupted write access.",
+  readonly:
+    "Uploads and new folders are disabled because your subscription is inactive or over the free storage limit.",
+};
 
 export function WriteAccessBanner({
   mode,
@@ -37,12 +46,7 @@ export function WriteAccessBanner({
         ) : (
           <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
         )}
-        <span>
-          {message ??
-            (isReadOnly
-              ? "Uploads and new folders are paused because your subscription is inactive or past its grace period."
-              : "Your subscription is in a grace period. Update billing to keep uninterrupted write access.")}
-        </span>
+        <span>{message ?? DEFAULT_MESSAGES[mode]}</span>
       </div>
 
       <Link

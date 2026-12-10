@@ -21,7 +21,7 @@ const getNameAndEmail = asyncHandler(async (req, res) => {
 
   if (!user) {
     await destroyAllSessions(_id);
-    clearAuthCookie(res);
+    clearAuthCookies(res);
     return res.status(401).json(new ApiResponse(401, "Account not available"));
   }
 
@@ -38,6 +38,7 @@ const getNameAndEmail = asyncHandler(async (req, res) => {
       maxStorageInBytes: user.maxStorageInBytes,
       usedStorageInBytes: activeStorageInBytes + binStorageInBytes,
       binStorageInBytes,
+      rootDirId,
     }),
   );
 });
@@ -51,8 +52,15 @@ const CANCELLABLE_STATUSES = [
   "halted",
 ];
 
+
+
 const softDeleteUser = asyncHandler(async (req, res) => {
   const { userId } = req.params;
+  const currentUserId = String(req.user?._id);
+
+  if (!currentUserId || currentUserId !== String(userId)) {
+    throw new ForbiddenError("You can only delete your own account.");
+  }
 
   const user = await User.findByIdAndUpdate(
     userId,
@@ -88,4 +96,5 @@ const softDeleteUser = asyncHandler(async (req, res) => {
     .status(200)
     .json(new ApiResponse(200, "User scheduled for deletion after 30 days"));
 });
+
 export { getNameAndEmail, softDeleteUser };

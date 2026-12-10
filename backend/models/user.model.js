@@ -6,7 +6,7 @@ const userSchema = new Schema(
   {
     email: {
       type: String,
-      required: [true, "Enter email field"],
+      required: [true, "Enter a valid  email address"],
       unique: true,
       lowercase: true,
       trim: true,

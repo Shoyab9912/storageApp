@@ -18,7 +18,7 @@ import { generalRateLimiter } from "./middlewares/ratelimit.middleware.js";
 
 const app = express();
 
-const allowedOrigins = [env.CLIENT_URL]
+const allowedOrigins = [env.CLIENT_URL,"http://localhost:4173"]
 
 app.use(
   helmet({
@@ -45,6 +45,8 @@ app.use(
       callback(new Error("Not allowed by CORS"));
     },
     credentials: true,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "x-csrf-token", "Idempotency-Key"],
   }),
 );
 
@@ -58,7 +60,7 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true}));
 app.use(cookieParser(env.COOKIE_SECRET));
 
-app.use("/api/v1", generalRateLimiter);
+ app.use("/api/v1", generalRateLimiter);
 
 app.use("/api/v1/users", userRoutes);
 app.use("/api/v1/directories", directoryRoutes);

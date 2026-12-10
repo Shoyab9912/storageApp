@@ -6,6 +6,7 @@ import {
   X,
 } from "lucide-react";
 import { getFileIcon } from "@/components/drive/drive.types";
+import { Button } from "@/components/ui/button";
 import { formatBytes } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { UploadItem } from "@/stores/useUploadStore";
@@ -110,44 +111,50 @@ export function UploadDrawerItem({
                 className="h-4 w-4 text-danger"
                 aria-hidden="true"
               />
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="icon"
                 onClick={() => onRetry(item.id)}
                 aria-label={`Retry uploading ${item.name}`}
                 className={cn(
-                  "inline-flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-subtle hover:text-text-primary",
+                  "h-7 w-7 rounded-md text-text-secondary hover:bg-subtle hover:text-text-primary",
                   FOCUS_RING,
                 )}
               >
-                <RotateCw className="h-3.5 w-3.5" />
-              </button>
+                <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+              </Button>
             </>
           )}
 
           {isActive ? (
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="icon"
               onClick={() => onCancel(item.id)}
               aria-label={`Cancel uploading ${item.name}`}
               className={cn(
-                "inline-flex h-7 w-7 items-center justify-center rounded-md text-text-muted hover:bg-danger-tint hover:text-danger",
+                "h-7 w-7 rounded-md text-text-muted hover:bg-danger-tint hover:text-danger",
                 FOCUS_RING,
               )}
             >
-              <X className="h-3.5 w-3.5" />
-            </button>
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </Button>
           ) : (
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="icon"
               onClick={() => onRemove(item.id)}
               aria-label={`Dismiss ${item.name}`}
               className={cn(
-                "inline-flex h-7 w-7 items-center justify-center rounded-md text-text-muted hover:bg-subtle hover:text-text-primary",
+                "h-7 w-7 rounded-md text-text-muted hover:bg-subtle hover:text-text-primary",
                 FOCUS_RING,
               )}
             >
-              <X className="h-3.5 w-3.5" />
-            </button>
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </Button>
           )}
         </div>
       </div>

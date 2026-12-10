@@ -63,9 +63,14 @@ async function invalidateAfterUpload(parentDirId?: string) {
     parentDirId
       ? queryClient.invalidateQueries({ queryKey: ["files", parentDirId] })
       : queryClient.invalidateQueries({ queryKey: ["files"] }),
-    parentDirId
-      ? queryClient.invalidateQueries({ queryKey: ["directory", parentDirId] })
-      : queryClient.invalidateQueries({ queryKey: ["directory"] }),
+    queryClient.invalidateQueries({
+      queryKey: ["directory"],
+      refetchType: "none",
+    }),
+    queryClient.invalidateQueries({
+      queryKey: ["directories"],
+      refetchType: "none",
+    }),
   ]);
 }
 

@@ -1,4 +1,5 @@
 import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { UploadDrawerItem } from "@/components/upload/UploadDrawerItem";
 import { cn } from "@/lib/utils";
 import { useUploadStore } from "@/stores/useUploadStore";
@@ -57,51 +58,57 @@ export function UploadDrawer() {
             {headerTitle}
           </h2>
           {hasFinished && !isMinimized && (
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="sm"
               onClick={clearFinished}
               className={cn(
-                "shrink-0 rounded px-1.5 py-0.5 text-xs font-medium text-text-secondary hover:bg-subtle hover:text-text-primary",
+                "h-6 shrink-0 rounded px-1.5 text-xs font-medium text-text-secondary hover:bg-subtle hover:text-text-primary",
                 FOCUS_RING,
               )}
             >
               Clear
-            </button>
+            </Button>
           )}
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="icon"
             onClick={toggleMinimized}
             aria-label={
               isMinimized ? "Expand upload drawer" : "Minimize upload drawer"
             }
             className={cn(
-              "inline-flex h-8 w-8 items-center justify-center rounded-md text-text-secondary hover:bg-subtle hover:text-text-primary",
+              "h-8 w-8 rounded-md text-text-secondary hover:bg-subtle hover:text-text-primary",
               FOCUS_RING,
             )}
           >
             {isMinimized ? (
-              <ChevronUp className="h-4 w-4" />
+              <ChevronUp className="h-4 w-4" aria-hidden="true" />
             ) : (
-              <ChevronDown className="h-4 w-4" />
+              <ChevronDown className="h-4 w-4" aria-hidden="true" />
             )}
-          </button>
+          </Button>
 
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="icon"
             onClick={closeDrawer}
             aria-label={
               activeCount > 0 ? "Minimize upload drawer" : "Close upload drawer"
             }
             className={cn(
-              "inline-flex h-8 w-8 items-center justify-center rounded-md text-text-secondary hover:bg-subtle hover:text-text-primary",
+              "h-8 w-8 rounded-md text-text-secondary hover:bg-subtle hover:text-text-primary",
               FOCUS_RING,
             )}
           >
-            <X className="h-4 w-4" />
-          </button>
+            <X className="h-4 w-4" aria-hidden="true" />
+          </Button>
         </div>
       </div>
 

@@ -1,25 +1,18 @@
 import { Loader2 } from "lucide-react";
-import { Link, useParams } from "react-router";
 import { useRef } from "react";
-import { DropzoneOverlay } from "@/components/upload/DropZoneOverlay";
-import { useUploadStore } from "@/stores/useUploadStore";
-import { ConfirmDeleteModal } from "@/components/drive/modals/ConfirmDeleteModal";
+import { Link, useParams } from "react-router";
+import { ErrorState } from "@/components/common/ErrorState";
 import { DriveToolbar } from "@/components/drive/DriveToolbar";
 import { FileGrid } from "@/components/drive/FileGrid";
 import { FileList } from "@/components/drive/FileList";
-import { FilePreviewModal } from "@/components/drive/modals/FilePreviewModal";
-import { MoveFileModal } from "@/components/drive/modals/MoveFileModal";
-import { NewFolderModal } from "@/components/drive/modals/NewFolderModal";
-import { RenameModal } from "@/components/drive/modals/RenameModal";
 import { Button } from "@/components/ui/button";
-import {
-  useBreadcrumb,
-  useChildDirectories,
-  useDirectory,
-} from "@/hooks/useDirectory";
+import { DropzoneOverlay } from "@/components/upload/DropZoneOverlay";
+import { useAuth } from "@/hooks/useAuth";
+import { useChildDirectories, useDirectoryView } from "@/hooks/useDirectory";
 import { useDirectoryFiles, useFileMutations } from "@/hooks/useFiles";
 import { getApiErrorMessage } from "@/lib/queryClient";
 import { useUIStore } from "@/stores/useUIStore";
+import { useUploadStore } from "@/stores/useUploadStore";
 import type { AccessLevel, BreadcrumbItem } from "@/types/api";
 
 function getBreadcrumbs(
@@ -35,30 +28,40 @@ function getBreadcrumbs(
 
 export function DrivePage() {
   const { dirId } = useParams<{ dirId?: string }>();
+  const { user } = useAuth();
   const viewMode = useUIStore((s) => s.viewMode);
   const openModal = useUIStore((s) => s.openModal);
+  const enqueueFiles = useUploadStore((s) => s.enqueueFiles);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const directoryQuery = useDirectory(dirId);
-  const resolvedDirId = dirId ?? directoryQuery.data?._id;
-  const access = directoryQuery.data?.access ?? "owner";
+  const resolvedDirId = dirId ?? user?.rootDirId;
+  const directoryView = useDirectoryView(resolvedDirId);
+  const hasSeededView = Boolean(directoryView.data);
+
+  const childDirsQuery = useChildDirectories(resolvedDirId, 20, hasSeededView);
+  const filesQuery = useDirectoryFiles(resolvedDirId, 20, hasSeededView);
+  const { downloadFileMutation } = useFileMutations(resolvedDirId);
+
+  const access = directoryView.data?.directory.access ?? "owner";
   const canCreate = access === "owner";
 
-  const breadcrumbQuery = useBreadcrumb(resolvedDirId);
-  const childDirsQuery = useChildDirectories(resolvedDirId);
-  const filesQuery = useDirectoryFiles(resolvedDirId);
-  const { downloadFileMutation } = useFileMutations(resolvedDirId);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const enqueueFiles = useUploadStore((s) => s.enqueueFiles);
-
   const directories =
-    childDirsQuery.data?.pages.flatMap((page) => page.directories) ?? [];
-  const files = filesQuery.data?.pages.flatMap((page) => page.files) ?? [];
-  const breadcrumbItems = getBreadcrumbs(breadcrumbQuery.data, access);
+    childDirsQuery.data?.pages.flatMap((page) => page.directories) ??
+    directoryView.data?.childDirectories.directories ??
+    [];
+  const files =
+    filesQuery.data?.pages.flatMap((page) => page.files) ??
+    directoryView.data?.directoryFiles.files ??
+    [];
+  const breadcrumbItems = getBreadcrumbs(
+    directoryView.data?.breadcrumbs,
+    access,
+  );
 
+  const hasItems = directories.length > 0 || files.length > 0;
+  // Skeletons show only when loading uncached data; cached data shows immediately
   const isExplorerLoading =
-    directoryQuery.isLoading ||
-    childDirsQuery.isLoading ||
-    filesQuery.isLoading;
+    (!resolvedDirId || directoryView.isLoading) && !hasItems;
 
   const openNewFolder = () => {
     openModal({ type: "newFolder", parentDirId: resolvedDirId });
@@ -73,24 +76,24 @@ export function DrivePage() {
     enqueueFiles(selectedFiles, resolvedDirId);
   };
 
-  if (directoryQuery.isError) {
+  if (directoryView.isError) {
     return (
-      <div className="mx-auto max-w-md rounded-xl border border-border-default bg-canvas p-8 text-center shadow-none">
-        <p className="text-base font-semibold text-text-primary">
-          Folder unavailable
-        </p>
-        <p className="mt-1.5 text-sm text-text-secondary">
-          {getApiErrorMessage(
-            directoryQuery.error,
+      <div className="mx-auto max-w-md">
+        <ErrorState
+          title="Folder unavailable"
+          message={getApiErrorMessage(
+            directoryView.error,
             "This folder could not be found or you don't have permission to view it.",
           )}
-        </p>
-        <Link
-          to="/drive"
-          className="mt-5 inline-flex h-10 items-center rounded-md bg-brand px-4 text-sm font-medium text-white hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
-        >
-          Back to My Drive
-        </Link>
+          action={
+            <Link
+              to="/drive"
+              className="inline-flex h-10 items-center rounded-md bg-brand px-4 text-sm font-medium text-white hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
+            >
+              Back to My Drive
+            </Link>
+          }
+        />
       </div>
     );
   }
@@ -103,7 +106,7 @@ export function DrivePage() {
         breadcrumbItems={breadcrumbItems}
         access={access}
         isBreadcrumbLoading={
-          directoryQuery.isLoading || breadcrumbQuery.isLoading
+          !resolvedDirId || (directoryView.isLoading && !directoryView.data)
         }
         canCreate={canCreate}
         onNewFolder={openNewFolder}
@@ -127,7 +130,7 @@ export function DrivePage() {
             <Button
               type="button"
               variant="outline"
-              onClick={() => childDirsQuery.fetchNextPage()}
+              onClick={() => void childDirsQuery.fetchNextPage()}
               disabled={childDirsQuery.isFetchingNextPage}
               className="h-9 rounded-md border-border-default bg-canvas text-xs font-medium text-text-primary shadow-none hover:bg-subtle"
             >
@@ -144,7 +147,7 @@ export function DrivePage() {
             <Button
               type="button"
               variant="outline"
-              onClick={() => filesQuery.fetchNextPage()}
+              onClick={() => void filesQuery.fetchNextPage()}
               disabled={filesQuery.isFetchingNextPage}
               className="h-9 rounded-md border-border-default bg-canvas text-xs font-medium text-text-primary shadow-none hover:bg-subtle"
             >
@@ -159,6 +162,7 @@ export function DrivePage() {
           )}
         </div>
       )}
+
       <input
         ref={fileInputRef}
         type="file"
@@ -175,11 +179,6 @@ export function DrivePage() {
         disabled={!canCreate}
         onFilesDropped={handleFilesSelected}
       />
-      <NewFolderModal currentDirId={resolvedDirId} />
-      <RenameModal currentDirId={resolvedDirId} />
-      <MoveFileModal currentDirId={resolvedDirId} />
-      <ConfirmDeleteModal currentDirId={resolvedDirId} />
-      <FilePreviewModal currentDirId={resolvedDirId} />
     </div>
   );
 }

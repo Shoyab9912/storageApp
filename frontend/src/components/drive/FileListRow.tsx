@@ -5,6 +5,7 @@ import {
   DirectoryMenuItems,
   FileMenuItems,
 } from "@/components/drive/ItemActionMenu";
+import { Button } from "@/components/ui/button";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -88,7 +89,10 @@ export function DirectoryListRow({
                   >
                     <MoreVertical className="h-4 w-4" />
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className={MENU_CONTENT_CLASS}>
+                  <DropdownMenuContent
+                    align="end"
+                    className={MENU_CONTENT_CLASS}
+                  >
                     <DirectoryMenuItems
                       variant="dropdown"
                       dir={dir}
@@ -138,8 +142,9 @@ export function FileListRow({
       <ContextMenu>
         <ContextMenuTrigger>
           <div className={ROW_CLASS}>
-            <button
+            <Button
               type="button"
+              variant="ghost"
               onClick={() =>
                 openModal({
                   type: "preview",
@@ -148,10 +153,7 @@ export function FileListRow({
                   extension: file.extension,
                 })
               }
-              className={cn(
-                "flex min-w-0 flex-1 items-center gap-2.5 rounded-md py-0.5 text-left",
-                FOCUS_RING,
-              )}
+              className="h-auto min-w-0 flex-1 justify-start gap-2.5 rounded-md px-0 py-0.5 text-left font-normal hover:bg-transparent"
             >
               <Icon
                 className={cn("h-4 w-4 shrink-0", iconClass)}
@@ -165,7 +167,7 @@ export function FileListRow({
                   {formatBytes(file.size)}
                 </p>
               </div>
-            </button>
+            </Button>
 
             <span className="hidden text-right text-xs text-text-muted tabular-nums md:block">
               {formatBytes(file.size)}

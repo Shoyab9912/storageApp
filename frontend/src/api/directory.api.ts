@@ -1,21 +1,24 @@
 import { api } from "@/api/client.api";
 import type {
   ApiResponse,
-  BreadcrumbItem,
   CreateDirectoryPayload,
   CursorParams,
-  DirectoryFilesResponse,
   DirectoryItem,
   DirectoryListResponse,
+  DirectoryViewResponse,
   RenameDirectoryPayload,
 } from "@/types/api";
 
 export const directoryApi = {
- 
-  getDirectory: (dirId?: string, signal?: AbortSignal) => {
-    const endpoint = dirId ? `/directories/${dirId}` : "/directories";
-    return api.get<unknown, ApiResponse<DirectoryItem>>(endpoint, { signal });
-  },
+  getDirectory: (
+    dirId?: string,
+    params?: { limit?: number },
+    signal?: AbortSignal,
+  ) =>
+    api.get<unknown, ApiResponse<DirectoryViewResponse>>(
+      dirId ? `/directories/${dirId}` : "/directories",
+      { params, signal },
+    ),
 
   getChildDirectories: (
     dirId: string,
@@ -27,29 +30,11 @@ export const directoryApi = {
       { params, signal },
     ),
 
-  getDirectoryFiles: (
-    dirId: string,
-    params?: CursorParams,
-    signal?: AbortSignal,
-  ) =>
-    api.get<unknown, ApiResponse<DirectoryFilesResponse>>(
-      `/directories/${dirId}/files`,
-      { params, signal },
+  createDirectory: (payload: CreateDirectoryPayload, parentDirId?: string) =>
+    api.post<unknown, ApiResponse<DirectoryItem>>(
+      parentDirId ? `/directories/${parentDirId}` : "/directories",
+      payload,
     ),
-
-  
-  getBreadcrumb: (dirId: string, signal?: AbortSignal) =>
-    api.get<unknown, ApiResponse<BreadcrumbItem[]>>(
-      `/directories/${dirId}/breadCrumb`,
-      { signal },
-    ),
-
-  createDirectory: (payload: CreateDirectoryPayload, parentDirId?: string) => {
-    const endpoint = parentDirId
-      ? `/directories/${parentDirId}`
-      : "/directories";
-    return api.post<unknown, ApiResponse<DirectoryItem>>(endpoint, payload);
-  },
 
   renameDirectory: (dirId: string, payload: RenameDirectoryPayload) =>
     api.patch<unknown, ApiResponse<DirectoryItem>>(
@@ -57,7 +42,6 @@ export const directoryApi = {
       payload,
     ),
 
- 
   deleteDirectory: (dirId: string) =>
     api.delete<unknown, ApiResponse<null>>(`/directories/${dirId}`),
 };

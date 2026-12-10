@@ -1,5 +1,6 @@
 import { Folder, MoreVertical } from "lucide-react";
 import { Link } from "react-router";
+import { GridSkeleton } from "@/components/common/GridSkeleton";
 import {
   getFileIcon,
   type ExplorerViewProps,
@@ -9,6 +10,7 @@ import {
   DirectoryMenuItems,
   FileMenuItems,
 } from "@/components/drive/ItemActionMenu";
+import { Button } from "@/components/ui/button";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -46,23 +48,7 @@ export function FileGrid({
   const hasDirActions = access === "owner" || access === "editor";
 
   if (isLoading) {
-    return (
-      <div
-        aria-label="Loading folders and files"
-        className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-[repeat(auto-fill,minmax(200px,1fr))]"
-      >
-        {Array.from({ length: 8 }).map((_, index) => (
-          <div
-            key={index}
-            className="rounded-lg border border-border-default bg-canvas p-3 shadow-none"
-          >
-            <div className="h-5 w-5 animate-pulse rounded bg-subtle" />
-            <div className="mt-3 h-4 w-3/4 animate-pulse rounded bg-subtle" />
-            <div className="mt-2 h-3 w-1/2 animate-pulse rounded bg-subtle" />
-          </div>
-        ))}
-      </div>
-    );
+    return <GridSkeleton cards={8} label="Loading folders and files" />;
   }
 
   if (directories.length === 0 && files.length === 0) {
@@ -146,15 +132,18 @@ export function FileGrid({
           </h2>
           <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-[repeat(auto-fill,minmax(200px,1fr))]">
             {files.map((file) => {
-              const { Icon, className: iconClass } = getFileIcon(file.extension);
+              const { Icon, className: iconClass } = getFileIcon(
+                file.extension,
+              );
 
               return (
                 <ContextMenu key={file._id}>
                   <ContextMenuTrigger>
                     <div className="group flex flex-col justify-between rounded-lg border border-border-default bg-canvas p-3 shadow-none transition-colors hover:bg-subtle">
                       <div className="flex items-start justify-between gap-2">
-                        <button
+                        <Button
                           type="button"
+                          variant="ghost"
                           onClick={() =>
                             openModal({
                               type: "preview",
@@ -163,10 +152,7 @@ export function FileGrid({
                               extension: file.extension,
                             })
                           }
-                          className={cn(
-                            "flex min-w-0 flex-1 items-center gap-2 rounded-md text-left",
-                            FOCUS_RING,
-                          )}
+                          className="h-auto min-w-0 flex-1 justify-start gap-2 rounded-md px-0 py-0 text-left font-normal hover:bg-transparent"
                         >
                           <Icon
                             className={cn("h-5 w-5 shrink-0", iconClass)}
@@ -175,7 +161,7 @@ export function FileGrid({
                           <span className="truncate text-sm font-medium text-text-primary">
                             {file.name}
                           </span>
-                        </button>
+                        </Button>
 
                         <DropdownMenu>
                           <DropdownMenuTrigger

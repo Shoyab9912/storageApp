@@ -1,3 +1,4 @@
+import { ListSkeleton } from "@/components/common/ListSkeleton";
 import type { ExplorerViewProps } from "@/components/drive/drive.types";
 import { EmptyFolderState } from "@/components/drive/EmptyFolderState";
 import {
@@ -16,20 +17,7 @@ export function FileList({
   onDownloadFile,
 }: ExplorerViewProps) {
   if (isLoading) {
-    return (
-      <div
-        aria-label="Loading items list"
-        className="divide-y divide-border-default rounded-lg border border-border-default bg-canvas"
-      >
-        {Array.from({ length: 6 }).map((_, index) => (
-          <div key={index} className="flex h-11 items-center gap-3 px-3">
-            <div className="h-4 w-4 animate-pulse rounded bg-subtle" />
-            <div className="h-4 flex-1 animate-pulse rounded bg-subtle" />
-            <div className="h-3.5 w-16 animate-pulse rounded bg-subtle" />
-          </div>
-        ))}
-      </div>
-    );
+    return <ListSkeleton rows={6} label="Loading items list" />;
   }
 
   if (directories.length === 0 && files.length === 0) {

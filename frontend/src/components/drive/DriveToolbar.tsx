@@ -1,11 +1,6 @@
-import {
-  FolderPlus,
-  LayoutGrid,
-  List,
-  Plus,
-  Upload,
-} from "lucide-react";
+import { FolderPlus, LayoutGrid, List, Plus, Upload } from "lucide-react";
 import { Breadcrumbs } from "@/components/drive/Breadcrumbs";
+import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -80,36 +75,38 @@ export function DriveToolbar({
             aria-label="View mode"
             className="inline-flex items-center rounded-md border border-border-default bg-shell p-0.5"
           >
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="icon"
               onClick={() => setViewMode("grid")}
               aria-label="Grid view"
               aria-pressed={viewMode === "grid"}
               className={cn(
-                "inline-flex h-8 w-8 items-center justify-center rounded-sm transition-colors",
-                FOCUS_RING,
+                "h-8 w-8 rounded-sm",
                 viewMode === "grid"
-                  ? "bg-canvas text-brand"
-                  : "text-text-secondary hover:text-text-primary",
+                  ? "bg-canvas text-brand hover:bg-canvas hover:text-brand"
+                  : "text-text-secondary hover:bg-transparent hover:text-text-primary",
               )}
             >
               <LayoutGrid className="h-4 w-4" aria-hidden="true" />
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant="ghost"
+              size="icon"
               onClick={() => setViewMode("list")}
               aria-label="List view"
               aria-pressed={viewMode === "list"}
               className={cn(
-                "inline-flex h-8 w-8 items-center justify-center rounded-sm transition-colors",
-                FOCUS_RING,
+                "h-8 w-8 rounded-sm",
                 viewMode === "list"
-                  ? "bg-canvas text-brand"
-                  : "text-text-secondary hover:text-text-primary",
+                  ? "bg-canvas text-brand hover:bg-canvas hover:text-brand"
+                  : "text-text-secondary hover:bg-transparent hover:text-text-primary",
               )}
             >
               <List className="h-4 w-4" aria-hidden="true" />
-            </button>
+            </Button>
           </div>
 
           {canCreate && (

@@ -1,5 +1,6 @@
 import { ArrowLeft, ChevronRight, Folder, Home, Loader2 } from "lucide-react";
 import { useState } from "react";
+import { ListSkeleton } from "@/components/common/ListSkeleton";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -9,10 +10,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { useChildDirectories, useDirectory } from "@/hooks/useDirectory";
+import { useAuth } from "@/hooks/useAuth";
+import { useChildDirectories } from "@/hooks/useDirectory";
 import { useFileMutations } from "@/hooks/useFiles";
 import { getApiErrorMessage } from "@/lib/queryClient";
-import { cn } from "@/lib/utils";
 import { useUIStore } from "@/stores/useUIStore";
 
 interface MoveFileModalProps {
@@ -98,13 +99,8 @@ function MoveFilePicker({
 
       <div className="max-h-60 overflow-y-auto rounded-lg border border-border-default bg-canvas">
         {childrenLoading ? (
-          <div className="space-y-1 p-2">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <div
-                key={i}
-                className="h-9 animate-pulse rounded-md bg-subtle"
-              />
-            ))}
+          <div className="p-2">
+            <ListSkeleton rows={4} label="Loading destination folders" />
           </div>
         ) : folders.length === 0 ? (
           <p className="px-4 py-8 text-center text-xs text-text-muted">
@@ -114,18 +110,16 @@ function MoveFilePicker({
           <ul className="divide-y divide-border-default">
             {folders.map((folder) => (
               <li key={folder._id}>
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
                   onClick={() =>
                     setPathStack((prev) => [
                       ...prev,
                       { id: folder._id, name: folder.name },
                     ])
                   }
-                  className={cn(
-                    "flex h-10 w-full items-center justify-between gap-2 px-3 text-left text-sm text-text-primary transition-colors hover:bg-subtle",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset",
-                  )}
+                  className="flex h-10 w-full items-center justify-between gap-2 rounded-none px-3 text-left text-sm font-normal text-text-primary hover:bg-subtle"
                 >
                   <span className="flex min-w-0 items-center gap-2.5">
                     <Folder
@@ -138,7 +132,7 @@ function MoveFilePicker({
                     className="h-4 w-4 shrink-0 text-text-muted"
                     aria-hidden="true"
                   />
-                </button>
+                </Button>
               </li>
             ))}
           </ul>
@@ -150,7 +144,7 @@ function MoveFilePicker({
               type="button"
               variant="ghost"
               size="sm"
-              onClick={() => fetchNextPage()}
+              onClick={() => void fetchNextPage()}
               disabled={isFetchingNextPage}
               className="h-8 text-xs text-text-secondary hover:bg-subtle"
             >
@@ -197,11 +191,11 @@ function MoveFilePicker({
 }
 
 export function MoveFileModal({ currentDirId }: MoveFileModalProps) {
+  const { user } = useAuth();
   const activeModal = useUIStore((s) => s.activeModal);
   const closeModal = useUIStore((s) => s.closeModal);
   const isOpen = activeModal?.type === "move";
-
-  const { data: rootDir, isLoading: rootLoading } = useDirectory(undefined);
+  const rootDirId = user?.rootDirId;
 
   return (
     <Dialog
@@ -222,23 +216,12 @@ export function MoveFileModal({ currentDirId }: MoveFileModalProps) {
           </DialogDescription>
         </DialogHeader>
 
-        {isOpen && rootLoading && (
-          <div className="space-y-2 py-4">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <div
-                key={i}
-                className="h-9 animate-pulse rounded-md bg-subtle"
-              />
-            ))}
-          </div>
-        )}
-
-        {isOpen && rootDir && (
+        {isOpen && rootDirId && (
           <MoveFilePicker
-            key={`${activeModal.fileId}-${rootDir._id}`}
+            key={`${activeModal.fileId}-${rootDirId}`}
             fileId={activeModal.fileId}
             currentFileDirId={activeModal.currentDirId}
-            rootDirId={rootDir._id}
+            rootDirId={rootDirId}
             currentDirId={currentDirId}
             onClose={closeModal}
           />

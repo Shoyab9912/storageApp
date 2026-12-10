@@ -17,6 +17,7 @@ import {
   authRateLimiter,
   otpRateLimiter,
   otpVerifyRateLimiter,
+  forgotPasswordEmailLimiter,
 } from "../middlewares/ratelimit.middleware.js";
 import {
   registerSchema,
@@ -55,12 +56,13 @@ router.post(
 );
 
 router.post("/login", authRateLimiter, validateBody(loginSchema), login);
-router.post("/logout", checkAuth,requireCsrf, logout);
+router.post("/logout", checkAuth, requireCsrf, logout);
 router.post(
   "/forgot-password",
   authRateLimiter,
   otpRateLimiter,
   validateBody(forgotPasswordSchema),
+  forgotPasswordEmailLimiter,
   forgotPassword,
 );
 

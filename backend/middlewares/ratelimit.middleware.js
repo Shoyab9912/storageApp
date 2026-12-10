@@ -29,8 +29,8 @@ const authRateLimiter = rateLimit({
 
 
  const otpRateLimiter = rateLimit({
-  windowMs: 60 * 1000,
-  limit: 1,
+  windowMs: 15  *  60 * 1000,
+  limit: 5,
   skipFailedRequests: true,
   standardHeaders: "draft-7",
   legacyHeaders: false,
@@ -60,4 +60,22 @@ const authRateLimiter = rateLimit({
   }
 });
 
-export { generalRateLimiter, authRateLimiter,otpRateLimiter,otpVerifyRateLimiter };
+
+const forgotPasswordEmailLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  skipFailedRequests: true,
+  keyGenerator: (req) => req.body.email,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  handler: (_req, _res, next) => {
+    next(
+      new ApiError(
+        429,
+        "Too many password reset requests for this email. Please try again in 15 minutes.",
+      ),
+    );
+  },
+});
+
+export { generalRateLimiter, authRateLimiter,otpRateLimiter,otpVerifyRateLimiter,forgotPasswordEmailLimiter };

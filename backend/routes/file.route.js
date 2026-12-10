@@ -21,6 +21,8 @@ import {
 } from "../middlewares/subscription.middleware.js";
 import validateObjectId from "../middlewares/validObjectId.middleware.js";
 import { requireCsrf } from "../middlewares/csrf.middleware.js";
+import { validateBody } from "../middlewares/validation.middleware.js";
+import { moveFileSchema, uploadInitiateSchema } from "../validators/fileSchema.validator.js";
 
 const router = express.Router();
 
@@ -31,7 +33,7 @@ router.param("parentDirId", validateObjectId);
 router.param("id", validateObjectId);
 router.param("fileId", validateObjectId);
 
-router.post("/upload/initiate", loadSubscription, writeAccess, uploadInitiate);
+router.post("/upload/initiate", loadSubscription, writeAccess,validateBody(uploadInitiateSchema), uploadInitiate);
 router.post("/upload/complete", loadSubscription, writeAccess, uploadComplete);
 router.delete("/cancel/:fileId", loadSubscription, writeAccess, cancelUpload);
 
@@ -44,6 +46,6 @@ router.patch("/bin/:id/restore", restoreFile);
 router.get("/:id/download", downloadFile);
 router.get("/:id", serveFile);
 router.route("/:id").patch(renameFile).delete(deleteFile);
-router.patch("/:id/move", moveFile);
+router.patch("/:id/move",validateBody(moveFileSchema), moveFile);
 
 export default router;

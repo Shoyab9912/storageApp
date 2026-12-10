@@ -4,19 +4,16 @@ import User from "../models/user.model.js";
 import File from "../models/file.model.js";
 import Directory from "../models/directory.model.js";
 import Share from "../models/share.model.js";
-import {uploadInitiateSchema,moveFileSchema} from "../validators/fileSchema.validator.js";
 import {
   BadRequestError,
   NotFoundError,
   ValidationError,
   ForbiddenError,
 } from "../utils/errors.js";
-import * as z from "zod"
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { ApiError } from "../utils/ApiError.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import { getAccess } from "../utils/access.js";
-
 import {
   createGetSignedUrl,
   createSignedUrl,
@@ -25,9 +22,8 @@ import {
   deleteResources,
 } from "../services/s3.service.js";
 
-const MAX_SINGLE_PUT_BYTES = 5 * 1024 ** 3;
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
-
+const BATCH_SIZE = 500;
 
 export async function updateRootBinSize(rootDirId, sizeChange, session = null) {
   if (!rootDirId || !sizeChange) return;
@@ -106,7 +102,7 @@ async function reserveStorage({
 
   if (!root) return false;
 
-  const otherIds = [...directory.path, directory._id].filter(
+  const otherIds = [...(directory.path || []), directory._id].filter(
     (id) => String(id) !== String(rootDirId),
   );
 
@@ -176,6 +172,7 @@ const serveFile = asyncHandler(async (req, res) => {
 
   const url = await createGetSignedUrl({
     key: `${file._id}${file.extension}`,
+    fileName: file.name,
   });
 
   return res.status(200).json(
@@ -397,10 +394,10 @@ const permanentDeleteFile = asyncHandler(async (req, res) => {
     throw new ForbiddenError("You don't have permission to delete this file");
   }
 
-  let removed = null;
+  await deleteResource(`${file._id}${file.extension}`);
 
   await mongoose.connection.transaction(async (session) => {
-    removed = await File.findOneAndDelete(
+    const removed = await File.findOneAndDelete(
       { _id: file._id, userId: req.user._id, isDeleted: true },
       { session },
     );
@@ -410,14 +407,11 @@ const permanentDeleteFile = asyncHandler(async (req, res) => {
     }
 
     await deleteShares(removed._id, "file", session);
+    await updateRootBinSize(req.user.rootDirId, -removed.size, session);
   });
-
-  await deleteResource(`${removed._id}${removed.extension}`);
 
   return res.status(204).send();
 });
-
-let BATCH_SIZE = 500;
 
 const emptyBin = asyncHandler(async (req, res) => {
   const userId = req.user._id;
@@ -569,10 +563,6 @@ const moveFile = asyncHandler(async (req, res) => {
   const { id } = req.params;
   const { targetDirId } = req.body;
 
-  if (!targetDirId || !mongoose.isValidObjectId(targetDirId)) {
-    throw new ValidationError("Valid targetDirId is required");
-  }
-
   const file = await File.findOne({
     _id: id,
     isDeleted: false,
@@ -633,22 +623,12 @@ const moveFile = asyncHandler(async (req, res) => {
 
 const uploadInitiate = asyncHandler(async (req, res) => {
   const user = req.user;
-
-  const parsed = uploadInitiateSchema.safeParse(req.body);
-
-  if (!parsed.success) {
-    throw new ValidationError(
-      "Invalid upload request",
-      z.flattenError(parsed.error).fieldErrors,
-    );
-  }
-
   const {
     parentDirId: rawParentDirId,
     name: fileName,
     size: fileSize,
     contentType,
-  } = parsed.data;
+  } = req.body;
 
   const parentDirId = rawParentDirId ?? user.rootDirId;
 
@@ -732,6 +712,10 @@ const uploadInitiate = asyncHandler(async (req, res) => {
 const uploadComplete = asyncHandler(async (req, res) => {
   const { fileId } = req.body;
 
+  if (!fileId || !mongoose.isValidObjectId(fileId)) {
+    throw new ValidationError("Valid fileId is required");
+  }
+
   const file = await File.findById(fileId);
 
   if (!file) {
@@ -752,9 +736,8 @@ const uploadComplete = asyncHandler(async (req, res) => {
   try {
     metadata = await getFileMetaData(key);
   } catch (err) {
-    if (err.name === "NotFound") {
+    if (err.name === "NotFound" || err.$metadata?.httpStatusCode === 404) {
       await discardUpload(file);
-
       throw new NotFoundError("File not found in storage");
     }
 

@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router";
 import { authApi } from "@/api/auth.api";
+import { getCookie } from "@/api/client.api";
 import { userApi } from "@/api/user.api";
 import type {
   ForgotPasswordPayload,
@@ -20,8 +21,8 @@ import type {
 export const meQueryOptions = queryOptions({
   queryKey: ["me"] as const,
   queryFn: async ({ signal }) => (await userApi.getMe(signal)).data,
-  staleTime: 1000 * 60 * 5,
-  gcTime: 1000 * 60 * 10,
+  staleTime: 1000 * 60 * 30,
+  gcTime: 1000 * 60 * 45,
   retry: false,
   meta: { silentError: true },
 });
@@ -31,6 +32,7 @@ export const AUTH_QUERY_KEY = meQueryOptions.queryKey;
 export function useAuth() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const hasSessionCookie = Boolean(getCookie("csrfToken"));
 
   const {
     data: user = null,
@@ -38,7 +40,10 @@ export function useAuth() {
     isError,
     error,
     refetch,
-  } = useQuery(meQueryOptions);
+  } = useQuery({
+    ...meQueryOptions,
+    enabled: hasSessionCookie,
+  });
 
   const logoutMutation = useMutation({
     mutationFn: () => authApi.logout(),
@@ -74,7 +79,7 @@ export function useAuthMutations() {
   const [searchParams] = useSearchParams();
 
   const finishAuthAndEnterDrive = async () => {
-    await queryClient.invalidateQueries({ queryKey: AUTH_QUERY_KEY });
+    await queryClient.query({ ...meQueryOptions, staleTime: 0 });
     navigate(safeNext(searchParams.get("next")), { replace: true });
   };
 

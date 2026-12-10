@@ -51,7 +51,8 @@ export function RegisterPage() {
           )
         : null);
 
-  const onSubmit = ({ confirmPassword: _, ...payload }: RegisterFormValues) => {
+  const onSubmit = ({ confirmPassword, ...payload }: RegisterFormValues) => {
+    void confirmPassword;
     setOauthError(null);
     registerMutation.mutate(payload, {
       onSuccess: () => {

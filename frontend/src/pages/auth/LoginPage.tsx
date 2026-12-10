@@ -1,6 +1,6 @@
-import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2 } from "lucide-react";
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Link } from "react-router";
 import { AuthLayout } from "@/components/auth/AuthLayout";
@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuthMutations } from "@/hooks/useAuth";
 import { getApiErrorMessage } from "@/lib/queryClient";
-import { loginSchema, type LoginFormValues } from "@/validators/auth.validator";
+import { type LoginFormValues, loginSchema } from "@/validators/auth.validator";
 
 export function LoginPage() {
   const [oauthError, setOauthError] = useState<string | null>(null);
@@ -92,7 +92,11 @@ export function LoginPage() {
         onGoogleError={setOauthError}
       />
 
-      <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
+      <form
+        onSubmit={handleSubmit(onSubmit)}
+        noValidate
+        className="space-y-4"
+      >
         <FormField id="login-email" label="Email" error={errors.email?.message}>
           <Input
             id="login-email"

@@ -1,11 +1,10 @@
-import { useEffect, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Loader2 } from "lucide-react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { Link, useLocation } from "react-router";
 import { AuthLayout } from "@/components/auth/AuthLayout";
 import { FormField } from "@/components/auth/FormField";
-import { Button } from "@/components/ui/button";
+import { OtpInput, type OtpStatus } from "@/components/auth/OtpInput";
+import { ResendOtpButton } from "@/components/auth/ResendOtpButton";
 import { Input } from "@/components/ui/input";
 import { useAuthMutations } from "@/hooks/useAuth";
 import { getApiErrorMessage } from "@/lib/queryClient";
@@ -14,49 +13,8 @@ import {
   type VerifyOtpFormValues,
 } from "@/validators/auth.validator";
 
-const RESEND_COOLDOWN_SECONDS = 60;
-
 interface LocationState {
   email?: string;
-}
-
-function ResendTimer({
-  disabled,
-  isSending,
-  onResend,
-}: {
-  disabled: boolean;
-  isSending: boolean;
-  onResend: (startCooldown: () => void) => void;
-}) {
-  const [secondsLeft, setSecondsLeft] = useState(0);
-
-  useEffect(() => {
-    if (secondsLeft <= 0) return;
-
-    const timerId = window.setInterval(() => {
-      setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
-
-    return () => window.clearInterval(timerId);
-  }, [secondsLeft]);
-
-  const isCoolingDown = secondsLeft > 0;
-
-  return (
-    <button
-      type="button"
-      disabled={disabled || isSending || isCoolingDown}
-      onClick={() => onResend(() => setSecondsLeft(RESEND_COOLDOWN_SECONDS))}
-      className="shrink-0 font-medium text-brand hover:text-brand-hover hover:underline disabled:cursor-not-allowed disabled:text-text-muted disabled:no-underline tabular-nums"
-    >
-      {isSending
-        ? "Sending…"
-        : isCoolingDown
-          ? `Resend in ${secondsLeft}s`
-          : "Resend code"}
-    </button>
-  );
 }
 
 export function VerifyOtpPage() {
@@ -66,6 +24,7 @@ export function VerifyOtpPage() {
   const { verifyOtpMutation, resendOtpMutation } = useAuthMutations();
 
   const {
+    control,
     register,
     handleSubmit,
     getValues,
@@ -81,6 +40,14 @@ export function VerifyOtpPage() {
   });
 
   const isBusy = verifyOtpMutation.isPending || resendOtpMutation.isPending;
+
+  const otpStatus: OtpStatus = verifyOtpMutation.isPending
+    ? "checking"
+    : verifyOtpMutation.isSuccess
+      ? "verified"
+      : verifyOtpMutation.isError || Boolean(errors.otp)
+        ? "error"
+        : "idle";
 
   const errorMessage = verifyOtpMutation.error
     ? getApiErrorMessage(
@@ -106,6 +73,10 @@ export function VerifyOtpPage() {
     });
   };
 
+  const handleOtpComplete = () => {
+    void handleSubmit(onSubmit)();
+  };
+
   const handleResend = (startCooldown: () => void) => {
     const targetEmail = (getValues("email") || stateEmail).trim().toLowerCase();
     if (!targetEmail) {
@@ -117,7 +88,10 @@ export function VerifyOtpPage() {
     }
 
     clearErrors("email");
-    resendOtpMutation.mutate({ email: targetEmail }, { onSuccess: startCooldown });
+    resendOtpMutation.mutate(
+      { email: targetEmail },
+      { onSuccess: startCooldown },
+    );
   };
 
   return (
@@ -161,7 +135,7 @@ export function VerifyOtpPage() {
               type="email"
               autoComplete="email"
               placeholder="name@example.com"
-              disabled={isBusy}
+              disabled={isBusy || verifyOtpMutation.isSuccess}
               aria-invalid={Boolean(errors.email)}
               className="h-10 rounded-md bg-canvas text-sm"
               {...register("email")}
@@ -174,41 +148,38 @@ export function VerifyOtpPage() {
           label="Verification code"
           error={errors.otp?.message}
         >
-          <Input
-            id="verify-otp"
-            type="text"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            autoFocus
-            maxLength={6}
-            placeholder="000000"
-            disabled={isBusy}
-            aria-invalid={Boolean(errors.otp)}
-            className="h-11 rounded-md bg-canvas text-center font-mono text-base tracking-[0.35em] tabular-nums"
-            {...register("otp")}
+          <Controller
+            control={control}
+            name="otp"
+            render={({ field }) => (
+              <OtpInput
+                id="verify-otp"
+                value={field.value}
+                onChange={(next) => {
+                  if (verifyOtpMutation.isError) verifyOtpMutation.reset();
+                  field.onChange(next);
+                }}
+                onBlur={field.onBlur}
+                onComplete={handleOtpComplete}
+                status={otpStatus}
+                disabled={resendOtpMutation.isPending}
+                invalid={Boolean(errors.otp)}
+                autoFocus={Boolean(stateEmail)}
+              />
+            )}
           />
         </FormField>
 
-        <Button
-          type="submit"
-          disabled={isBusy}
-          className="h-10 w-full rounded-md bg-brand text-sm font-medium text-white hover:bg-brand-hover"
-        >
-          {verifyOtpMutation.isPending ? (
-            <>
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              Verifying…
-            </>
-          ) : (
-            "Verify email"
-          )}
-        </Button>
+        {/* Allows Enter in the email field to submit when landing without stateEmail */}
+        <button type="submit" className="sr-only">
+          Verify email
+        </button>
       </form>
 
       <div className="flex items-center justify-between gap-3 border-t border-border-default pt-4 text-xs">
         <span className="text-text-muted">Didn&apos;t receive a code?</span>
-        <ResendTimer
-          disabled={verifyOtpMutation.isPending}
+        <ResendOtpButton
+          disabled={verifyOtpMutation.isPending || verifyOtpMutation.isSuccess}
           isSending={resendOtpMutation.isPending}
           onResend={handleResend}
         />

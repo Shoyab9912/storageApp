@@ -1,69 +1,55 @@
 import { createBrowserRouter, Navigate } from "react-router";
-import { PublicRoute } from "@/components/auth/PublicRoute";
+import { AdminRoute } from "@/components/auth/AdminRoute";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
+import { PublicRoute } from "@/components/auth/PublicRoute";
+import {
+  LazyAdminPage,
+  LazyBillingPage,
+  LazyBinPage,
+  LazyPublicSharePage,
+  LazySharedPage,
+} from "@/components/common/LazyPages";
+import { AppShell } from "@/components/layout/AppShell";
 import { setNavigate } from "@/lib/navigation";
+import { ForgotPasswordPage } from "@/pages/auth/ForgotPasswordPage";
 import { LoginPage } from "@/pages/auth/LoginPage";
-import { RegisterPage } from "./pages/auth/RegisterPage";
+import { RegisterPage } from "@/pages/auth/RegisterPage";
+import { ResetPasswordPage } from "@/pages/auth/ResetPasswordPage";
 import { VerifyOtpPage } from "@/pages/auth/VerifyOtpPage";
-import { ForgotPasswordPage } from "./pages/auth/ForgotPasswordPage";
-import { ResetPasswordPage } from "./pages/auth/ResetPasswordPage";
-import { AppShell } from "./components/layout/AppShell";
-import { DrivePage } from "./pages/drive/DrivePage";
-
-
-function PlaceholderView({ title }: { title: string }) {
-  return (
-    <div className="flex min-h-screen items-center justify-center bg-shell p-6">
-      <div className="w-full max-w-md rounded-xl border border-border-default bg-canvas p-6 text-center">
-        <h1 className="text-[22px] leading-[28px] font-semibold text-text-primary">
-          {title}
-        </h1>
-        <p className="mt-2 text-sm text-text-secondary">
-          Route wired — ready for its dedicated view in the next build step.
-        </p>
-      </div>
-    </div>
-  );
-}
+import { DrivePage } from "@/pages/drive/DrivePage";
+import { NotFoundPage } from "@/pages/NotFoundPage";
+import { RouteErrorPage } from "@/pages/RouteErrorPage";
+import { SettingsPage } from "@/pages/settings/SettingsPage";
 
 export const router = createBrowserRouter([
   {
     element: <PublicRoute />,
+    errorElement: <RouteErrorPage />,
     children: [
       { path: "/login", element: <LoginPage /> },
       { path: "/register", element: <RegisterPage /> },
       { path: "/verify-otp", element: <VerifyOtpPage /> },
-      {
-        path: "/forgot-password",
-        element: <ForgotPasswordPage />,
-      },
-      {
-        path: "/reset-password",
-        element: <ResetPasswordPage/>,
-      },
+      { path: "/forgot-password", element: <ForgotPasswordPage /> },
+      { path: "/reset-password", element: <ResetPasswordPage /> },
     ],
   },
   {
     element: <ProtectedRoute />,
+    errorElement: <RouteErrorPage />,
     children: [
       {
         element: <AppShell />,
         children: [
           { path: "/", element: <Navigate to="/drive" replace /> },
-         { path: "/drive", element: <DrivePage /> },
+          { path: "/drive", element: <DrivePage /> },
           { path: "/drive/folder/:dirId", element: <DrivePage /> },
+          { path: "/shared", element: <LazySharedPage /> },
+          { path: "/bin", element: <LazyBinPage /> },
+          { path: "/billing", element: <LazyBillingPage /> },
+          { path: "/settings", element: <SettingsPage /> },
           {
-            path: "/shared",
-            element: <PlaceholderView title="Shared with me" />,
-          },
-          { path: "/bin", element: <PlaceholderView title="Bin" /> },
-          {
-            path: "/billing",
-            element: <PlaceholderView title="Billing & Storage" />,
-          },
-          {
-            path: "/settings",
-            element: <PlaceholderView title="Account Settings" />,
+            element: <AdminRoute />,
+            children: [{ path: "/admin", element: <LazyAdminPage /> }],
           },
         ],
       },
@@ -71,15 +57,17 @@ export const router = createBrowserRouter([
   },
   {
     path: "/shares/:token",
-    element: <PlaceholderView title="Shared Item" />,
+    element: <LazyPublicSharePage />,
+    errorElement: <RouteErrorPage />,
   },
   {
     path: "/shares/:token/folder/:dirId",
-    element: <PlaceholderView title="Shared Folder" />,
+    element: <LazyPublicSharePage />,
+    errorElement: <RouteErrorPage />,
   },
   {
     path: "*",
-    element: <Navigate to="/drive" replace />,
+    element: <NotFoundPage />,
   },
 ]);
 

@@ -5,6 +5,7 @@ import {
   FolderOpen,
   Settings,
   Share2,
+  Shield,
   Trash2,
   X,
 } from "lucide-react";
@@ -13,6 +14,11 @@ import { NavLink } from "react-router";
 import { StorageMeter } from "@/components/layout/StorageMeter";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
+import {
+  preloadBillingPage,
+  preloadBinPage,
+  preloadSharedPage,
+} from "@/lib/routePreload";
 import { cn } from "@/lib/utils";
 import { useUIStore } from "@/stores/useUIStore";
 
@@ -21,20 +27,38 @@ interface NavItem {
   to: string;
   icon: typeof FolderOpen;
   end?: boolean;
+  preload?: () => void;
 }
 
-const NAV_ITEMS: NavItem[] = [
+const BASE_NAV_ITEMS: NavItem[] = [
   { label: "My Drive", to: "/drive", icon: FolderOpen, end: false },
-  { label: "Shared with me", to: "/shared", icon: Share2 },
-  { label: "Bin", to: "/bin", icon: Trash2 },
-  { label: "Billing", to: "/billing", icon: CreditCard },
+  {
+    label: "Shared with me",
+    to: "/shared",
+    icon: Share2,
+    preload: preloadSharedPage,
+  },
+  { label: "Bin", to: "/bin", icon: Trash2, preload: preloadBinPage },
+  {
+    label: "Billing",
+    to: "/billing",
+    icon: CreditCard,
+    preload: preloadBillingPage,
+  },
   { label: "Settings", to: "/settings", icon: Settings },
 ];
+
+const ADMIN_NAV_ITEM: NavItem = {
+  label: "Admin",
+  to: "/admin",
+  icon: Shield,
+};
 
 const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2";
 
 interface SidebarContentProps {
+  navItems: NavItem[];
   isCompact: boolean;
   isDrawer: boolean;
   toggleLabel: string;
@@ -44,7 +68,20 @@ interface SidebarContentProps {
   closeDrawer?: () => void;
 }
 
+function ToggleIcon({
+  isDrawer,
+  isCompact,
+}: {
+  isDrawer: boolean;
+  isCompact: boolean;
+}) {
+  if (isDrawer) return <X className="h-4 w-4" />;
+  if (isCompact) return <ChevronRight className="h-4 w-4" />;
+  return <ChevronLeft className="h-4 w-4" />;
+}
+
 function SidebarContent({
+  navItems,
   isCompact,
   isDrawer,
   toggleLabel,
@@ -90,23 +127,20 @@ function SidebarContent({
             FOCUS_RING,
           )}
         >
-          {isDrawer ? (
-            <X className="h-4 w-4" />
-          ) : isCompact ? (
-            <ChevronRight className="h-4 w-4" />
-          ) : (
-            <ChevronLeft className="h-4 w-4" />
-          )}
+          <ToggleIcon isDrawer={isDrawer} isCompact={isCompact} />
         </Button>
       </div>
 
       <nav aria-label="Primary navigation" className="space-y-1 p-2.5">
-        {NAV_ITEMS.map(({ label, to, icon: Icon, end }) => (
+        {navItems.map(({ label, to, icon: Icon, end, preload }) => (
           <NavLink
             key={to}
             to={to}
             end={end}
             onClick={closeDrawer}
+            onPointerEnter={() => preload?.()}
+            onPointerDown={() => preload?.()}
+            onFocus={() => preload?.()}
             title={!showLabels ? label : undefined}
             aria-label={label}
             className={({ isActive }) =>
@@ -144,15 +178,18 @@ export function Sidebar() {
   const mobileSidebarOpen = useUIStore((s) => s.mobileSidebarOpen);
   const setMobileSidebarOpen = useUIStore((s) => s.setMobileSidebarOpen);
 
-  // Tablet (md..lg) defaults to 64px icon rail and expands as an overlay when toggled
   const [tabletOverlayOpen, setTabletOverlayOpen] = useState(false);
 
   const usedBytes = user?.usedStorageInBytes ?? 0;
   const maxBytes = user?.maxStorageInBytes ?? 0;
+  const isAdmin = user?.role === "Admin" || user?.role === "Owner";
+  const navItems = isAdmin
+    ? [...BASE_NAV_ITEMS, ADMIN_NAV_ITEM]
+    : BASE_NAV_ITEMS;
 
   return (
     <>
-      {/* Desktop (>= 1024px): persistent 240px, collapsible to 64px rail */}
+      {/* Desktop (1024px and up): persistent 240px, collapsible to 64px rail */}
       <aside
         aria-label="Workspace sidebar"
         className={cn(
@@ -161,6 +198,7 @@ export function Sidebar() {
         )}
       >
         <SidebarContent
+          navItems={navItems}
           isCompact={sidebarCollapsed}
           isDrawer={false}
           toggleLabel={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
@@ -170,12 +208,13 @@ export function Sidebar() {
         />
       </aside>
 
-      {/* Tablet (768px - 1023px): 64px rail by default, expands as overlay */}
+      {/* Tablet (768px to 1023px): 64px rail by default, expands as overlay */}
       <aside
         aria-label="Compact workspace sidebar"
         className="hidden w-16 shrink-0 border-r border-border-default bg-shell md:block lg:hidden"
       >
         <SidebarContent
+          navItems={navItems}
           isCompact={true}
           isDrawer={false}
           toggleLabel="Expand sidebar"
@@ -187,9 +226,8 @@ export function Sidebar() {
 
       {tabletOverlayOpen && (
         <div className="fixed inset-0 z-40 hidden md:flex lg:hidden">
-          <button
-            type="button"
-            aria-label="Dismiss sidebar overlay"
+          <div
+            aria-hidden="true"
             onClick={() => setTabletOverlayOpen(false)}
             className="fixed inset-0 bg-text-primary/30"
           />
@@ -198,6 +236,7 @@ export function Sidebar() {
             className="relative z-10 h-full w-60 border-r border-border-default bg-shell shadow-modal"
           >
             <SidebarContent
+              navItems={navItems}
               isCompact={false}
               isDrawer={true}
               toggleLabel="Collapse sidebar"
@@ -210,12 +249,11 @@ export function Sidebar() {
         </div>
       )}
 
-      {/* Mobile (< 768px): slide-over drawer */}
+      {/* Mobile (under 768px): slide-over drawer */}
       {mobileSidebarOpen && (
         <div className="fixed inset-0 z-40 flex md:hidden">
-          <button
-            type="button"
-            aria-label="Dismiss navigation"
+          <div
+            aria-hidden="true"
             onClick={() => setMobileSidebarOpen(false)}
             className="fixed inset-0 bg-text-primary/30"
           />
@@ -224,6 +262,7 @@ export function Sidebar() {
             className="relative z-10 h-full w-64 max-w-[80vw] border-r border-border-default bg-shell shadow-modal"
           >
             <SidebarContent
+              navItems={navItems}
               isCompact={false}
               isDrawer={true}
               toggleLabel="Close navigation menu"

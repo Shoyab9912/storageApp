@@ -1,9 +1,12 @@
+import { FREE_STORAGE_BYTES } from "../config/plans.js";
+import Directory from "../models/directory.model.js";
 import Subscription from "../models/subscription.model.js";
+import User from "../models/user.model.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import {
-  NotFoundError,
-  ForbiddenError,
   BadRequestError,
+  ForbiddenError,
+  NotFoundError,
 } from "../utils/errors.js";
 
 const loadSubscription = asyncHandler(async (req, res, next) => {
@@ -14,7 +17,7 @@ const loadSubscription = asyncHandler(async (req, res, next) => {
   next();
 });
 
-const checkWriteAccess = (subscription, now = new Date()) => {
+const checkWriteAccess = (subscription, storage = null, now = new Date()) => {
   if (!subscription) return { allowed: true };
 
   switch (subscription.status) {
@@ -23,6 +26,16 @@ const checkWriteAccess = (subscription, now = new Date()) => {
     case "failed":
     case "authenticated":
     case "active":
+      return { allowed: true };
+
+    case "paused":
+      if (storage && storage.usedStorageInBytes >= storage.maxStorageInBytes) {
+        return {
+          allowed: false,
+          reason:
+            "Subscription is paused and free storage limit is reached. Resume your plan or free up space.",
+        };
+      }
       return { allowed: true };
 
     case "pending":
@@ -37,12 +50,6 @@ const checkWriteAccess = (subscription, now = new Date()) => {
         allowed: false,
         reason:
           "Subscription payment failed and is halted. Write operations are disabled.",
-      };
-
-    case "paused":
-      return {
-        allowed: false,
-        reason: "Subscription is paused. Write operations are disabled.",
       };
 
     case "cancelled":
@@ -60,6 +67,7 @@ const checkWriteAccess = (subscription, now = new Date()) => {
             ? "Subscription has completed. Please renew your plan."
             : "Subscription grace period has expired.",
       };
+
     case "expired":
       return {
         allowed: false,
@@ -74,8 +82,31 @@ const checkWriteAccess = (subscription, now = new Date()) => {
   }
 };
 
+const resolveWriteAccess = async (subscription, user, now = new Date()) => {
+  if (subscription?.status !== "paused" || !user?.rootDirId) {
+    return checkWriteAccess(subscription, null, now);
+  }
+
+  const [rootDir, userDoc] = await Promise.all([
+    Directory.findById(user.rootDirId).select("size binSize").lean(),
+    User.findById(user._id).select("maxStorageInBytes").lean(),
+  ]);
+
+  const usedStorageInBytes = (rootDir?.size ?? 0) + (rootDir?.binSize ?? 0);
+  const maxStorageInBytes =
+    typeof userDoc?.maxStorageInBytes === "number"
+      ? userDoc.maxStorageInBytes
+      : FREE_STORAGE_BYTES;
+
+  return checkWriteAccess(
+    subscription,
+    { usedStorageInBytes, maxStorageInBytes },
+    now,
+  );
+};
+
 const writeAccess = asyncHandler(async (req, res, next) => {
-  const result = checkWriteAccess(req.subscription);
+  const result = await resolveWriteAccess(req.subscription, req.user);
   if (!result.allowed) throw new ForbiddenError(result.reason);
   next();
 });
@@ -106,4 +137,5 @@ export {
   writeAccess,
   checkSubscriptionStatus,
   checkWriteAccess,
+  resolveWriteAccess,
 };

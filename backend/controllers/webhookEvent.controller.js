@@ -6,7 +6,7 @@ import { BadRequestError } from "../utils/errors.js";
 import Subscription from "../models/subscription.model.js";
 import User from "../models/user.model.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
-import { PLAN_BY_RAZORPAY_ID } from "../config/plans.js";
+import { FREE_STORAGE_BYTES, PLAN_BY_RAZORPAY_ID } from "../config/plans.js";
 import { WebhookEvent } from "../models/webhookEvent.model.js";
 
 const GRACE_PERIOD_MS = 3 * 24 * 60 * 60 * 1000;
@@ -35,7 +35,10 @@ const handleRazorpayWebhook = asyncHandler(async (req, res) => {
   const event = body.event;
   const entity = body.payload?.subscription?.entity;
 
-  if (!entity) return acknowledge(res);
+  if (!entity) {
+    console.warn(`[webhook] Ignored ${event}: missing subscription entity`);
+    return acknowledge(res);
+  }
 
   let sub = await Subscription.findOne({ subscriptionId: entity.id });
 
@@ -50,9 +53,14 @@ const handleRazorpayWebhook = asyncHandler(async (req, res) => {
     }
   }
 
-  if (!sub) return acknowledge(res);
+  if (!sub) {
+    console.warn(`[webhook] Ignored ${event}: no local subscription for ${entity.id}`);
+    return acknowledge(res);
+  }
 
-  if (await WebhookEvent.exists({ eventId })) return acknowledge(res);
+  if (await WebhookEvent.exists({ eventId })) {
+    return acknowledge(res);
+  }
 
   try {
     await mongoose.connection.transaction(async (session) => {
@@ -79,10 +87,16 @@ const handleRazorpayWebhook = asyncHandler(async (req, res) => {
             event,
           ));
 
-      if (ignorable) return;
+      if (ignorable) {
+        console.warn(
+          `[webhook] Skipped ${event} for ${entity.id} (current status: ${currentSub.status})`,
+        );
+        return;
+      }
 
       let update;
       let quotaPlanId = null;
+      let resetToFreeQuota = false;
 
       switch (event) {
         case "subscription.authenticated":
@@ -93,39 +107,64 @@ const handleRazorpayWebhook = asyncHandler(async (req, res) => {
           quotaPlanId = entity.plan_id;
           break;
         case "subscription.charged":
-          update = { status: "active", lastChargedAt: new Date() };
-          quotaPlanId = entity.plan_id;
+          if (entity.status === "active") {
+            update = { status: "active", lastChargedAt: new Date() };
+            quotaPlanId = entity.plan_id;
+          } else {
+            update = { status: entity.status || currentSub.status };
+          }
           break;
         case "subscription.updated":
           update = { planId: entity.plan_id };
-          quotaPlanId = entity.plan_id;
+          if (entity.status === "active") {
+            quotaPlanId = entity.plan_id;
+          }
           break;
         case "subscription.pending":
           update = { status: "pending" };
           break;
         case "subscription.halted":
           update = { status: "halted" };
+          if (!currentSub.lastChargedAt) {
+            resetToFreeQuota = true;
+          }
           break;
         case "subscription.paused":
           update = { status: "paused", pausedAt: new Date() };
+          resetToFreeQuota = true;
           break;
         case "subscription.resumed":
           update = { status: "active", resumedAt: new Date(), pausedAt: null };
+          quotaPlanId = entity.plan_id || currentSub.planId;
           break;
         case "subscription.cancelled":
           update = {
             status: "cancelled",
-            cancelledAt: new Date(),
-            gracePeriodEndsAt: new Date(Date.now() + GRACE_PERIOD_MS),
+            cancelledAt: currentSub.cancelledAt ?? new Date(),
+            pausedAt: null,
+            gracePeriodEndsAt: currentSub.lastChargedAt
+              ? (currentSub.gracePeriodEndsAt ??
+                new Date(Date.now() + GRACE_PERIOD_MS))
+              : null,
           };
+          if (!currentSub.lastChargedAt) {
+            resetToFreeQuota = true;
+          }
           break;
         case "subscription.completed":
           update = {
             status: "completed",
-            gracePeriodEndsAt: new Date(Date.now() + GRACE_PERIOD_MS),
+            gracePeriodEndsAt:
+              currentSub.gracePeriodEndsAt ??
+              new Date(Date.now() + GRACE_PERIOD_MS),
           };
           break;
+        case "subscription.expired":
+          update = { status: "expired", pausedAt: null };
+          resetToFreeQuota = true;
+          break;
         default:
+          console.warn(`[webhook] Unhandled event type: ${event}`);
           return;
       }
 
@@ -135,9 +174,17 @@ const handleRazorpayWebhook = asyncHandler(async (req, res) => {
         { session, runValidators: true },
       );
 
-      if (quotaPlanId) {
+      if (resetToFreeQuota) {
+        await setUserStorageQuota(
+          currentSub.userId,
+          FREE_STORAGE_BYTES,
+          session,
+        );
+      } else if (quotaPlanId) {
         await updateUserStorageQuota(currentSub.userId, quotaPlanId, session);
       }
+
+      console.log(`[webhook] Processed ${event} for ${entity.id}`);
     });
   } catch (error) {
     if (error.code === 11000) return acknowledge(res);
@@ -146,6 +193,18 @@ const handleRazorpayWebhook = asyncHandler(async (req, res) => {
 
   return acknowledge(res);
 });
+
+const setUserStorageQuota = async (userId, storageQuotaBytes, session) => {
+  const user = await User.findByIdAndUpdate(
+    userId,
+    { $set: { maxStorageInBytes: storageQuotaBytes } },
+    { runValidators: true, session },
+  );
+
+  if (!user) {
+    throw new BadRequestError("User not found.");
+  }
+};
 
 const updateUserStorageQuota = async (userId, razorpayPlanId, session) => {
   const plan = PLAN_BY_RAZORPAY_ID[razorpayPlanId];
@@ -156,15 +215,7 @@ const updateUserStorageQuota = async (userId, razorpayPlanId, session) => {
     );
   }
 
-  const user = await User.findByIdAndUpdate(
-    userId,
-    { $set: { maxStorageInBytes: plan.storageQuotaBytes } },
-    { runValidators: true, session },
-  );
-
-  if (!user) {
-    throw new BadRequestError("User not found.");
-  }
+  await setUserStorageQuota(userId, plan.storageQuotaBytes, session);
 };
 
 const acknowledge = (res) => {

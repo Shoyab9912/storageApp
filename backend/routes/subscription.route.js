@@ -55,7 +55,7 @@ router.post(
   cancelSubscription
 );
 
-router.post(
+router.patch(
   "/change-plan",
   loadSubscription,
   checkSubscriptionStatus("active"),

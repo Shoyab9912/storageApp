@@ -1,0 +1,10 @@
+User-agent: *
+Disallow: /drive
+Disallow: /shared
+Disallow: /bin
+Disallow: /billing
+Disallow: /settings
+Allow: /login
+Allow: /register
+Allow: /forgot-password
+Allow: /reset-password

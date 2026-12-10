@@ -37,3 +37,10 @@ export const billingWorker = new Worker(
 );
 
 
+billingWorker.on("completed", (job) => {
+  console.log("[billingWorker] completed:", job.id, job.data.subscriptionId);
+});
+
+billingWorker.on("failed", (job, err) => {
+  console.error("[billingWorker] failed:", job?.id, err);
+});

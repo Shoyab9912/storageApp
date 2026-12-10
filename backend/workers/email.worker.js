@@ -33,3 +33,11 @@ export const emailWorker = new Worker(
   }
 );
 
+
+emailWorker.on("completed", (job) => {
+  console.log("[emailWorker] completed:",job);
+});
+
+emailWorker.on("failed", (job, err) => {
+  console.error("[email] failed:", job?.id, err);
+});

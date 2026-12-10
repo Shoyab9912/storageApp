@@ -29,7 +29,7 @@ export interface CursorPagination {
 }
 
 export interface CursorParams {
-  cursor?: string;
+  cursor?: string | null;
   limit?: number;
 }
 
@@ -67,7 +67,7 @@ export interface GoogleLoginPayload {
 }
 
 // === Users ===
-export type UserRole = "USER" | "ADMIN" | "OWNER";
+export type UserRole = "User" | "Admin" | "Owner";
 
 export interface UserProfile {
   id: string;
@@ -78,6 +78,7 @@ export interface UserProfile {
   maxStorageInBytes: number;
   usedStorageInBytes: number;
   binStorageInBytes: number;
+  rootDirId:string;
 }
 
 // === Shared Storage Base ===
@@ -110,6 +111,13 @@ export type DirectoryListResponse = WithPagination<{
 export type DirectoryFilesResponse = WithPagination<{
   files: FileItem[];
 }>;
+
+export interface DirectoryViewResponse {
+  directory: DirectoryItem & { access: AccessLevel };
+  breadcrumbs: BreadcrumbItem[];
+  childDirectories: DirectoryListResponse;
+  directoryFiles: DirectoryFilesResponse;
+}
 
 // === Files & Bin ===
 export interface FileItem extends StorageItemBase {

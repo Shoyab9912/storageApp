@@ -17,27 +17,76 @@ import { ROLES } from "../constants/roles.js";
 const adminLogout = asyncHandler(async (req, res) => {
   const { userId } = req.params;
 
+  if (req.user._id.toString() === userId) {
+    throw new ForbiddenError("Use the standard logout endpoint to sign out yourself");
+  }
+
+  const target = await User.findById(userId, "role isDeleted").lean();
+  if (!target || target.isDeleted) {
+    throw new NotFoundError("User not found");
+  }
+
+  if (target.role === ROLES.OWNER) {
+    throw new ForbiddenError("You cannot log out the owner");
+  }
+
+  if (req.user.role === ROLES.ADMIN && target.role === ROLES.ADMIN) {
+    throw new ForbiddenError("Admins cannot log out other admins");
+  }
+
   await destroyAllSessions(userId);
 
   return res.sendStatus(204);
 });
 
+const RESTORE_WINDOW_MS = 29 * 24 * 60 * 60 * 1000;
+const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 const getAllUsers = asyncHandler(async (req, res) => {
   const page = Math.max(Number(req.query.page) || 1, 1);
   const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 100);
+  const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  const status =
+    typeof req.query.status === "string" ? req.query.status : "all";
 
-  const users = await User.find({}, "name email picture role")
-    .sort({ createdAt: -1, _id: -1 }) 
+  const cutoff = new Date(Date.now() - RESTORE_WINDOW_MS);
+  const filter = {};
+
+  if (status === "active") {
+    filter.isDeleted = { $ne: true };
+  } else if (status === "deleted") {
+    filter.isDeleted = true;
+  }
+
+  if (q) {
+    const regex = new RegExp(escapeRegex(q), "i");
+    filter.$or = [{ name: regex }, { email: regex }];
+  }
+
+  const sortOrder =
+    status === "deleted"
+      ? { deletedAt: -1, _id: -1 }
+      : { createdAt: -1, _id: -1 };
+
+  const users = await User.find(
+    filter,
+    "name email picture role isDeleted deletedAt",
+  )
+    .sort(sortOrder)
     .skip((page - 1) * limit)
-    .limit(limit)
+    .limit(limit + 1)
     .lean();
+
+  const hasMore = users.length > limit;
+  if (hasMore) users.pop();
 
   let counts = [];
   if (users.length) {
     try {
+      const now = Date.now();
       const pipeline = redis.pipeline();
-      users.forEach((u) => pipeline.scard(userKey(u._id)));
-      counts = await pipeline.exec(); 
+      users.forEach((u) => pipeline.zcount(userKey(u._id), now, "+inf"));
+      counts = await pipeline.exec();
     } catch (error) {
       console.error("Redis pipeline failed:", error);
     }
@@ -46,26 +95,34 @@ const getAllUsers = asyncHandler(async (req, res) => {
   const usersWithStatus = users.map((u, i) => {
     const [err, count] = counts[i] ?? [true, 0];
     if (err) console.error(`Session count failed for ${u._id}:`, err);
+    const isDeleted = Boolean(u.isDeleted);
+    const canRestore =
+      isDeleted && Boolean(u.deletedAt && new Date(u.deletedAt) > cutoff);
+
     return {
       id: u._id,
       name: u.name,
       email: u.email,
       picture: u.picture,
       role: u.role,
+      isDeleted,
+      deletedAt: u.deletedAt ?? null,
+      canRestore,
       isLoggedIn: !err && count > 0,
     };
   });
 
-  return res
-    .status(200)
-    .json(
-      new ApiResponse(200, "Users fetched", {
-        users: usersWithStatus,
-        page,
-        limit,
-      }),
-    );
+  return res.status(200).json(
+    new ApiResponse(200, "Users fetched", {
+      users: usersWithStatus,
+      page,
+      limit,
+      hasMore,
+    }),
+  );
 });
+
+
 
 const changeRole = asyncHandler(async (req, res) => {
   const { userId } = req.params;
@@ -139,7 +196,6 @@ const viewDirectories = asyncHandler(async (req, res) => {
 });
 
 
-const RESTORE_WINDOW_MS = 29 * 24 * 60 * 60 * 1000; 
 const restoreUser = asyncHandler(async (req, res) => {
   const { userId } = req.params;
   

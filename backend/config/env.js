@@ -17,7 +17,6 @@ const envSchema = z.object({
     .string()
     .regex(/^rediss?:\/\/.+/, "must start with redis:// or rediss://"),
   CLIENT_URL: normalizedUrl,
-  BASE_URL: normalizedUrl,
   COOKIE_SECRET: z.string().min(16, "must be at least 16 characters"),
   GMAIL_USER: z.email(),
   GMAIL_PASS: nonEmpty,

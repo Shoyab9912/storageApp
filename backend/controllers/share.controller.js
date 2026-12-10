@@ -159,7 +159,7 @@ const createShareLink = asyncHandler(async (req, res) => {
 
   return res.status(201).json(
     new ApiResponse(201, "Share link created successfully", {
-      link: `${env.BASE_URL}/shares/${token}`,
+      link: `${env.CLIENT_URL}/shares/${token}`,
       expiresAt,
     }),
   );
@@ -206,7 +206,7 @@ const getShareLink = asyncHandler(async (req, res) => {
 
   return res.status(200).json(
     new ApiResponse(200, "Share link retrieved successfully", {
-      link: `${env.BASE_URL}/shares/${share.token}`,
+      link: `${env.CLIENT_URL}/shares/${share.token}`,
       permission: share.permission,
       expiresAt: share.expiresAt,
     }),

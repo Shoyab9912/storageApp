@@ -92,14 +92,14 @@ export async function getAccess({ userId, resource, resourceType }) {
 
  
 export async function getLinkAccess(token) {
-  if (typeof token !== "string" || !token.trim()) return null;
-
-  if (!/^[a-f0-9]{64}$/i.test(token.trim())) {
-    throw new BadRequestError("Invalid share token format");
+  if (typeof token !== "string") return null;
+  const trimmed = token.trim();
+  if (!/^[a-f0-9]{64}$/i.test(trimmed)) {
+    return null;
   }
 
   const share = await Share.findOne({
-    token: token.trim(),
+    token: trimmed,
     shareType: "link",
   }).lean();
 
@@ -113,7 +113,7 @@ export async function loadResourceAsOwner(req, deniedMessage) {
   const { resourceType, resourceId } = req.params;
   const { resource } = await getResourceByType(resourceType, resourceId);
 
-  if (!resource.userId.equals(req.user._id)) {
+  if (!resource.userId.equals(req.user?._id)) {
     throw new ForbiddenError(deniedMessage);
   }
 
